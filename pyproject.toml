@@ -4,7 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dbg-cleaner"
-version = "0.1.4"
+version = "0.2.0"
+dependencies = ["pymafft==0.3.0"]
 description = "Occurrence-supported locus graphs with independent carriage and allele calls"
 requires-python = ">=3.10"
 readme = "README.md"
@@ -17,6 +18,7 @@ fast = ["pyahocorasick>=2"]
 [project.scripts]
 dbg-cleaner = "dbg_cleaner.__main__:main"
 dbg-cleaner-run = "dbg_cleaner.runner:main"
+dbg-cleaner-filter = "dbg_cleaner.variation:main"
 
 [tool.setuptools]
 packages = ["dbg_cleaner"]

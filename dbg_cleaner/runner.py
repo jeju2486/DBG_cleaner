@@ -13,7 +13,7 @@ import tempfile
 from .__main__ import run
 from .inputs import check_sample, has_embedded_fasta, manifest, reader
 from .parallel import add_threads, ordered_jobs
-from .preview import render
+from .variation import thresholds, validate
 from .synthetic import generate, RELOCATIONS
 
 
@@ -112,6 +112,7 @@ def option(key):
 
 
 def execute(args):
+    validate(args.maf, args.min_call_rate)
     species = args.species
     demo = species == "demo"
     root = option("ROOT") or Path.cwd()
@@ -153,19 +154,18 @@ def execute(args):
         return
 
     graph = out / "graph"
-    overview = out / "overview.html" if args.stage == "all" else None
+    preview = demo or args.stage == "all" or os.getenv("PREVIEW") == "1"
+    overview = out / "overview.html" if preview else None
     print(f"Building graph with up to {args.threads} sample workers", flush=True)
     summary = run(supplied or generated, pan, graph, units, positions, anchors,
-                  threads=args.threads, overview=overview)
+                  threads=args.threads, overview=overview, analysis_root=out,
+                  maf=args.maf, min_call_rate=args.min_call_rate, msa_dir=args.msa_dir)
     report = json.dumps(summary, indent=2)
     print(report)
     print("Summary:", graph / "summary.json")
     (out / "run.log").write_text(report + "\n", encoding="utf8")
     if overview:
         print("Preview:", overview)
-    elif demo or os.getenv("PREVIEW") == "1":
-        render(graph, out / "overview.html")
-        print("Preview:", out / "overview.html")
 
 
 def main():
@@ -178,6 +178,8 @@ def main():
     parser.add_argument("stage", nargs="?", choices=("check", "run", "all"), default="check",
                         help="check inputs (default), run the builder, or all for checks, build and preview")
     add_threads(parser)
+    thresholds(parser)
+    parser.add_argument("--msa-dir", type=Path, help="Existing per-family alignments")
     markers = parser.add_mutually_exclusive_group()
     markers.add_argument("--with-unitigs", action="store_true",
                          help="Map markers using UNITIGS or the default dataset catalogue")

@@ -32,17 +32,62 @@ The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
 Keep `overview.html` and `overview_data/` together. The browser loads one
 sample's paths and one locus's details at a time. For more than 32 loci
-the ring summarises allele diversity and shows the selected locus's edges.
+the ring summarises diversity and shows the selected locus's edges.
+Switch between retained patterns and original alleles. Select a locus and
+click a site to highlight the aligned bases. Show excluded sites to inspect
+filter decisions. The alignment lists each distinct callable allele once,
+with its isolate count.
 The data files contain sample identifiers and DNA. Open only trusted previews.
 
 Use `check` for input validation alone or `run` to build without a separate
 validation pass or cohort preview. Both the dataset runner and the lower-level
 builder accept `--threads 24`, which overrides `THREADS` (default 1).
-This sets the maximum number of worker processes for per-sample validation
-and path reconstruction. It is capped by the number of samples. Each worker
+This sets the maximum number of worker processes for per-sample validation,
+path reconstruction and per-locus alignment. Sample work is capped by the number of samples. Each sample worker
 processes a single sample at a time. The parent merges results in manifest
 order. Panaroo indexing, cohort-wide assignment, optional marker mapping and
 output generation remain serial. The graph still needs to fit in memory.
+
+### Within-locus variation
+
+From a checkout, run `python -m pip install -e .` to install the current
+dependencies and commands. Version 0.2.0 uses pymafft for nucleotide
+alignment of distinct callable coding sequences at each resolved locus.
+It first looks for family alignments under Panaroo's `aligned_gene_sequences`
+or `--msa-dir DIR`. Reuse requires exactly matching sample identifiers and
+ungapped sequences, with one consistent aligned row per distinct allele.
+These checks establish identity only. Review alignment quality separately.
+
+By default, retain biallelic SNPs with **MAF ≥ 0.05** and a base in every
+callable carrier (`--min-call-rate 1`). Each callable isolate contributes
+once. Non-carriers and missing bases contribute to neither allele count.
+Gaps, multiallelic columns and rare changes remain in the evidence.
+This filter leaves carriage, complete sequences and graph paths intact.
+
+* `alignments/` contains the index, sample order and per-locus rows and memberships.
+* `analysis/variants.tsv` records variable alignment columns (one-based),
+  counts, MAF and decisions. A tied count uses the alphabetically first base as positive.
+* `patterns.tsv` and `pattern_masks.tsv` in `analysis/` group identical
+  positive sets with identical callable sets within a locus. Interpret zeros
+  only where the mask is one. Complementary patterns remain separate.
+  `pattern_sources.tsv` links each pattern to columns and positive alleles.
+* `locus_summary.tsv` and `sensitivity.tsv` compare allele, site and pattern
+  counts. Profiles count complete sequences at selected sites only.
+  `settings.json` records thresholds, sample order and alignment provenance.
+
+To change the threshold for a new run or re-filter a saved alignment cache,
+use the following commands. Replace RUN with the original run directory.
+The second command writes new tables and leaves the original preview intact.
+
+```sh
+THREADS=24 dbg-cleaner-run saureus all --maf 0.05 --min-call-rate 1
+dbg-cleaner-filter RUN/alignments RUN/analysis-01 --maf 0.01
+```
+
+The demo has two linked substitutions at B (columns 6 and 9). Both have
+two minor calls among five carriers and produce one retained pattern.
+The thresholds are starting values. Reduction relative to unitigs and
+recovery of haplotype-specific signals remain untested.
 
 The runner uses the current directory or `ROOT`. It looks for Panaroo
 tables under `panaroo_saureus_output/saureus`, annotations under

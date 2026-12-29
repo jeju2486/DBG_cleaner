@@ -22,11 +22,16 @@ code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{curso
 .gene:hover:enabled{outline:2px solid #749994}.gap{color:#57747a;font:12px monospace;text-align:center;min-width:45px;border-bottom:1px solid #88aaa9;padding:0 4px}
 .block{color:#973c15;min-width:45px;text-align:center}.origin{padding:0 10px;color:#3e6566}
 @media(max-width:800px){.top{grid-template-columns:1fr}main{padding:16px}section{padding:15px}.label{width:100px}}
+#choice{max-width:215px}.numbers{display:flex;gap:25px;margin:16px 0}.numbers b{display:block;font-size:24px;color:#137d74}
+#columns{max-height:155px;overflow:auto;margin:10px 0}#columns button{display:block;width:100%;text-align:left;background:#f1f6f5;border:0;border-left:4px solid transparent;padding:6px;margin-bottom:3px;font-size:13px}
+#columns button.active{border-color:#664ba3;background:#eee9fb}
+#bases{overflow:auto;max-height:156px;font:13px/1.65 monospace;white-space:pre;color:#49686c}mark{background:#e1d6ff;color:#41228a;font-weight:bold}
+#info{max-height:480px;overflow:auto}summary{color:#255d61}
 </style>
 <main>
 <header><div><div class="caps">DBG cleaner &nbsp; / &nbsp; Graph inspection</div><h1>Gene carriage and alleles</h1></div><span id="totals"></span></header>
 <div class="top">
-<section><h2>Observed adjacencies</h2><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
+<section><div class="row"><h2>Observed adjacencies</h2><select id="mode" aria-label="Spokes" hidden><option value="patterns">Retained patterns</option><option value="alleles">Original alleles</option></select></div><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
 <p class="note"><b style="color:#137d74">● All samples</b> &nbsp; <b style="color:#ab601d">● Some samples</b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
 <p class="note" id="legend">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
 <section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><div id="info"></div></section>
@@ -62,9 +67,12 @@ el('totals').textContent=n+' samples   ·   '+order.length+' loci   ·   '+Objec
 const angle=i=>i*2*Math.PI/order.length;
 const point=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
 function ring(active){
+  const filtered=graph.maf!=null&&el('mode').value==='patterns';
+  const label=filtered?'retained patterns':'original alleles';
+  el('legend').textContent='Spokes show '+label+' by isolate count. Lines show observed neighbours. The circle is a layout.';
   if(order.length>32){
-    el('legend').textContent='Spoke length shows allele diversity on a log scale. Curves show observed edges at the selected locus. Use the selector to inspect any locus.';
-    const points={}, strokes=['',''], diversity=k=>graph.loci[k].diversity??stats[k].alleles.size;
+    el('legend').textContent='Spoke length shows the number of '+label+' on a log scale. Curves show observed edges at the selected locus.';
+    const points={}, strokes=['',''], diversity=k=>filtered?graph.loci[k].patterns:(graph.loci[k].diversity??stats[k].alleles.size);
     const max=order.reduce((m,k)=>Math.max(m,diversity(k)),1);
     order.forEach((k,i)=>{
       const a=angle(i), p=points[k]=point(a,132);
@@ -86,7 +94,7 @@ function ring(active){
     const a=angle(i), s=stats[key], color=key===active?'#664ba3':s.count===n?'#137d74':'#ab601d';
     const [x,y]=plots[key]=point(a,132),[tx,ty]=point(a,106);
     let branches='', j=0;
-    const counts=paged?graph.loci[key].counts:[...s.alleles.values()].map(a=>a.size);
+    const counts=filtered?graph.loci[key].pattern_counts:paged?graph.loci[key].counts:[...s.alleles.values()].map(a=>a.size);
     for(const count of counts){
       const offset=(j++-(counts.length-1)/2)*Math.min(.14,4/order.length/counts.length);
       const [u,v]=point(a+offset,150+count*50/n);
@@ -107,6 +115,34 @@ function ring(active){
   }
   el('plot').innerHTML=lines+nodes.join('');
 }
+function showSites(detail){
+  const msa=detail.alignment;
+  function list(){
+    const rows=detail.variants.filter(v=>v[4]||el('excluded').checked);
+    el('columns').replaceChildren();
+    el('bases').textContent='';
+    const ids=new Map();
+    for(const [pos,counts,maf,reason,pid,gaps] of rows){
+      if(pid&&!ids.has(pid))ids.set(pid,ids.size+1);
+      const b=document.createElement('button');
+      b.textContent='Site '+pos+' · '+counts+(gaps?' · gaps '+gaps:'')+
+        (maf?' · MAF '+(100*Number(maf)).toFixed(1)+'%':'')+' · '+(pid?'Pattern '+ids.get(pid):reason.replaceAll('_',' '));
+      b.title=pid||reason;
+      b.onclick=()=>{
+        el('columns').querySelector('.active')?.classList.remove('active');
+        b.classList.add('active');
+        el('bases').innerHTML=msa.rows.map((r,i)=>'<span title="'+esc(msa.ids[i])+'">'+esc(msa.ids[i].slice(0,8))+
+          ' '+String(msa.members[i].length).padStart(4)+' ×  '+esc(r.slice(Math.max(0,pos-13),pos-1))+
+          '<mark>'+esc(r[pos-1])+'</mark>'+esc(r.slice(pos,pos+12))+'</span>').join('\n');
+      };
+      el('columns').append(b);
+    }
+    if(rows.length)el('columns').firstChild.click();
+    else el('columns').textContent='No sites retained.';
+  }
+  el('excluded').onchange=list;
+  list();
+}
 function inspect(key,detail){
   if(!key){el('info').textContent='No resolved positions';return}
   const s=stats[key], locus=graph.loci[key];
@@ -114,15 +150,23 @@ function inspect(key,detail){
     locus.masked_carriers=detail.masked;
     s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
   }
-  let html='<div class="side"><h2>'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note" title="'+esc(locus.masked_carriers.join(', '))+'">'+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-locus.masked_carriers.length)+' callable carriers</p><code>'+key+'</code></div><h3>Full sequence alleles</h3>';
+  let html='<div class="side"><h2 title="'+key+'">'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note" title="'+esc(locus.masked_carriers.join(', '))+'">'+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-locus.masked_carriers.length)+' callable carriers</p></div>';
+  if(graph.maf!=null){
+    html+='<div class="numbers"><div><b>'+locus.diversity+'</b>Alleles</div><div><b>'+detail.variants.length+'</b>Variable sites</div><div><b>'+locus.patterns+'</b>Patterns</div></div>'+
+      '<div class="row"><h3>MAF ≥ '+(100*graph.maf).toFixed(2)+'%</h3><label><input type="checkbox" id="excluded"> Show excluded</label></div>'+
+      '<div id="columns"></div><div id="bases"></div>';
+  }
+  html+='<details><summary>Full sequence alleles</summary>';
   let ai=0;
   for(const [aid,samples] of s.alleles){
     const dna=paged?detail.alleles[ai++][2]:graph.sequences[graph.alleles[aid].sequence];
     html+='<details><summary><code>'+aid.slice(0,10)+'</code> &nbsp; '+samples.size+' / '+s.count+'</summary><code>'+esc(dna)+'</code><p class="note">'+esc([...samples].join(', '))+'</p></details><div class="bar"><div class="fill" style="width:'+100*samples.size/s.count+'%"></div></div>';
   }
+  html+='</details>';
   const links=paged?detail.markers:Object.values(graph.markers).filter(m=>m.locus===key);
-  html+='<div class="side"><h3>Unitig links</h3>'+links.map(m=>'<span class="chip">'+esc(m.unitig)+' · '+m.alleles.length+' allele'+(m.alleles.length===1?'':'s')+'</span>').join('')+(links.length?'':'No assigned hits')+'</div>';
+  if(links.length)html+='<div class="side"><h3>Unitig links</h3>'+links.map(m=>'<span class="chip">'+esc(m.unitig)+' · '+m.alleles.length+' allele'+(m.alleles.length===1?'':'s')+'</span>').join('')+'</div>';
   el('info').innerHTML=html+'<p class="note">A zero means no assigned detection. Counts include each sample once per allele.</p>';
+  if(graph.maf!=null)showSites(detail);
 }
 function tracks(key){
   const region=el('window').value;
@@ -180,7 +224,17 @@ function draw(key){
 document.addEventListener('click',e=>{const item=e.target.closest('[data-key]');if(item)draw(item.dataset.key)});
 el('plot').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();draw(e.target.dataset.key)}};
 el('choice').onchange=e=>draw(e.target.value);
+el('mode').hidden=graph.maf==null;
+el('mode').onchange=()=>ring(el('choice').value);
+el('plot').onclick=e=>{
+  if(order.length<=32)return;
+  const plot=el('plot');
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(plot.getScreenCTM().inverse());
+  if(Math.hypot(p.x,p.y)<120)return;
+  const index=Math.round(Math.atan2(p.x,-p.y)*order.length/(2*Math.PI));
+  draw(order[(index+order.length)%order.length]);
+};
 el('window').onchange=()=>tracks(el('choice').value);
-draw(order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
+draw(order.find(k=>graph.loci[k].patterns>0)||order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
 if(paged)el('sample').onchange();
 </script></html>

@@ -10,6 +10,8 @@ from .graph import build
 from .inputs import manifest
 from .markers import catalogue, map_units
 from .parallel import add_threads
+from .alignment import cache
+from .variation import filter_cache, thresholds, validate
 
 
 def tsv(stream, header):
@@ -77,8 +79,11 @@ def matrices(out, graph, marker_calls, ambiguous):
 
 
 def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None, threads=1,
-        overview=None):
+        overview=None, analysis_root=None, maf=.05, min_call_rate=1.0, msa_dir=None):
     start = perf_counter()
+    validate(maf, min_call_rate)
+    if msa_dir is not None and not msa_dir.is_dir():
+        raise ValueError(f"Missing alignment directory: {msa_dir}")
     if out.exists():
         raise FileExistsError(f"Choose a fresh output directory: {out}")
     samples = manifest(manifest_path)
@@ -107,11 +112,18 @@ def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None,
     summary["refinement_rounds"] = len(audit["rounds"]) - 1
     summary["junction_traversals"] = len(audit["junctions"])
     summary["build_seconds"] = round(perf_counter() - start, 6)
+    if analysis_root:
+        started = perf_counter()
+        print("Aligning callable alleles and filtering variants", flush=True)
+        cache(graph, analysis_root / "alignments", msa_dir or panaroo / "aligned_gene_sequences", threads)
+        summary["analysis"] = filter_cache(analysis_root / "alignments", analysis_root / "analysis",
+                                           maf, min_call_rate)
+        summary["analysis_seconds"] = round(perf_counter() - started, 6)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
     if overview:
         from .preview import render_cohort
         print("Writing cohort preview:", overview, flush=True)
-        render_cohort(graph, overview)
+        render_cohort(graph, overview, analysis_root)
     return summary
 
 
@@ -125,8 +137,11 @@ def main():
     parser.add_argument("--positions", type=Path, help="Reviewed sample/feature/position TSV")
     parser.add_argument("--anchors", type=Path, help="Optional initial core family names, one per line")
     add_threads(parser)
+    thresholds(parser)
+    parser.add_argument("--msa-dir", type=Path)
     try:
-        print(json.dumps(run(**vars(parser.parse_args())), indent=2))
+        args = parser.parse_args()
+        print(json.dumps(run(**vars(args), analysis_root=args.out), indent=2))
     except (ValueError, OSError, csv.Error) as error:
         parser.error(str(error))
 

@@ -55,6 +55,8 @@ def generate(folder, paths=PATHS):
                 dna = DNA[family]
                 if family == "B" and s in {"bypass", "break", "circle"}:
                     dna = "ATGGCCCAGTAA"  # synonymous GCT -> GCC
+                if family == "B" and s in {"second", "fragment"}:
+                    dna = "ATGGCCCAATAA"  # two linked substitutions, one pattern
                 if family == "X" and s == "circle":
                     dna = "ATGCTCGGTTAA"
                 if family == "E" and s == "unknown":
