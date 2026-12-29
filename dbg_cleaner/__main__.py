@@ -110,6 +110,11 @@ def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None,
     summary["initial_anchors"] = len(audit["initial"])
     summary["retained_anchors"] = len(audit["retained"])
     summary["refinement_rounds"] = len(audit["rounds"]) - 1
+    expansion = audit["expansion"]
+    summary["consensus_target_families"] = expansion["target_families"]
+    summary["expansion_rounds"] = len(expansion["rounds"])
+    summary["consensus_loci"] = expansion["promoted"]
+    summary["consensus_assigned_cds"] = expansion["assigned"]
     summary["junction_traversals"] = len(audit["junctions"])
     summary["build_seconds"] = round(perf_counter() - start, 6)
     if analysis_root:

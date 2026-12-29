@@ -279,6 +279,26 @@ class Synthetic(unittest.TestCase):
         for f in "XFY":
             self.assertEqual(sum(v["family"] == f for v in reviewed.values()), 2)
 
+    def test_consensus_expansion_and_uncertain_copies(self):
+        self.data = self.root / "expand"
+        generate(self.data, {"forward": ["A F X F B"], "reverse": ["A F X F B"],
+                             "extra": ["A F X F B", "X"], "tandem": ["A X X B"]})
+        self.pan = self.data / "panaroo"
+        self.build()
+        audit = self.graph["anchoring"]["expansion"]
+        self.assertEqual([sorted(r["family"] for r in wave.values())
+                          for wave in audit["rounds"]], [["X"], ["F", "F"]])
+        self.assertEqual(audit["assigned"], 9)
+        forward = [g["locus"] for g in self.paths["forward", "ctg1"]["occurrences"]]
+        self.assertNotEqual(forward[1], forward[3])
+        self.assertEqual(forward, [g["locus"] for g in reversed(self.paths["reverse", "ctg1"]["occurrences"])])
+        self.assertEqual(self.matrix("carriage")[forward[2]], {"forward", "reverse", "extra"})
+        self.assertEqual(self.matrix("allele_callable")[forward[2]], {"forward", "reverse"})
+        self.assertIsNone(self.paths["extra", "ctg2"]["occurrences"][0]["locus"])
+        for g in self.paths["tandem", "ctg1"]["occurrences"][1:3]:
+            self.assertIsNone(g["locus"])
+            self.assertEqual(g["consensus_status"], "competing_copies")
+
     def test_repeat_insertion_and_competing_ends(self):
         def path(sample, families):
             return dict(sample=sample, circular=False, unplaced=[], occurrences=[

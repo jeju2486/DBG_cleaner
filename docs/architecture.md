@@ -50,6 +50,9 @@ independently of the analytical representation and the layout.
    contain many genes. Its endpoints alone do not establish physical adjacency.
 4. Distinguish supported positions using junctions, local flanks and optional
    reviewed assignments. Keep competing candidates and unmatched detections.
+5. For repeated families still lacking a locus, collect cross-sample support
+   between oriented anchor loci. Expand the anchor set in simultaneous rounds
+   without overwriting existing placements. Record votes and unresolved copies.
 
 Retain both family and locus carriage. A family may be observed while no
 position can be assigned. A locus zero means no assigned detection. Movement

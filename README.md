@@ -228,7 +228,42 @@ For example, selecting A, B, C and D allows X–F–Y to be compared between
 A–B and C–D. Choosing these anchors assumes the cassette is the variable
 segment. The same two paths alone cannot establish which segment moved.
 
-Reproduce the two-round example with fresh paths:
+### Consensus expansion
+
+Since v0.3.0 a second pass handles repeated families for which the first pass
+found **no** position. Existing assignments and reviewed families stay fixed.
+This pass starts with resolved loci present in at least two samples, including
+accessory loci. An explicit `--anchors` list restricts the starting set.
+An endpoint must occur once at that locus in the sample and cannot depend
+on a one-flank match. The same contig, gap, ambiguous-order and unplaced
+record restrictions apply as in the first pass.
+
+1. Project each segment onto successive anchor loci from different families.
+   Their facing ends define an interval, including on reverse traversals.
+2. An isolate votes for an interval only if exactly one copy of the target
+   family is present there. Two copies in one interval remain ambiguous.
+3. An interval needs support from at least two isolates. It must either
+   have a strict majority among isolates casting any vote for that family,
+   or occur with another qualifying single-copy interval for the family in
+   at least two of the same isolates. Each isolate counts once per interval.
+4. Assign only the supporting occurrences. Freeze the accepted family's
+   positions and use them as anchors for the remaining families in the next
+   round. Stop when no new family gains a position.
+
+For example, in A–F–X–F–B, a newly resolved X can separate the two F copies
+in a later round. An unresolved extra X still masks the sample's X allele
+call. The projected interval never creates a physical edge. A shared interval
+can still hide changes in order or relocation within it. The support rule is
+a heuristic and does not estimate a probability of correct placement.
+
+Check `consensus_target_families`, `expansion_rounds`, `consensus_loci` and
+`consensus_assigned_cds` in the run summary. The last count measures additional
+placements, not validated accuracy. The graph stores support and informative
+sample counts by round under `anchoring.expansion`. Unassigned copies retain
+their diagnostic status and candidate loci. To compare against a prior run,
+use the same inputs and count unresolved CDSs before and after expansion.
+
+### Reproduce the two-round demotion example
 
 ```sh
 python examples/synthetic.py runs/moving --relocations
@@ -260,7 +295,9 @@ including terminal sequence outside observed gene pairs.
    A context consists of immediately adjacent, oriented single-copy family
    ends in the focal gene's orientation. Neighbour changes can share a
    position when one end stays fixed and the contexts never co-occur.
-   A unique one-sided match is flagged. Competing or unsupported placements
+   A unique one-sided match is flagged. If this procedure yields no locus,
+   consensus expansion can supply two-sided positional evidence across samples.
+   Competing or unsupported placements
    retain their context and available candidates. Coordinate shifts and
    marker identity do not define positions. Reviewed labels take precedence.
 3. **Edges** join the facing 5′ or 3′ ends of two resolved occurrences.

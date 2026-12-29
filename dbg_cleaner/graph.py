@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 
 from .inputs import DNA, SUFFIXES, annotate, load_sample, panaroo, rc, table
 from .anchors import refine, resolved_sites
+from .consensus import expand
 from .parallel import ordered_jobs
 
 
@@ -236,6 +237,10 @@ def assign(paths, external, audit=None, allowed=None, excluded=()):
                     g["flags"].append("unresolved_position")
     if external:
         raise ValueError(f"Unknown or ambiguous mapped feature {next(iter(external))}")
+    pending = repeated - mapped_families - {l["family"] for l in loci.values()}
+    expansion = expand(paths, groups, pending, loci, identifier, allowed)
+    if audit is not None:
+        audit["expansion"] = expansion
     return loci
 
 

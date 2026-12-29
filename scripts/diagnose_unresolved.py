@@ -45,6 +45,10 @@ def reason(g, path, method):
         return "position", "external_label_missing"
     if "competing_copies" in flags:
         return "position", "competing_copies"
+    if "consensus_status" in g:
+        if path["unplaced"]:
+            return "position", "consensus_context_blocked_by_unplaced"
+        return "position", "consensus_" + g["consensus_status"]
     if method == "junction":
         if g.get("junction"):
             return "position", "junction_not_accepted"
