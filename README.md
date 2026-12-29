@@ -50,6 +50,20 @@ processes a single sample at a time. The parent merges results in manifest
 order. Panaroo indexing, cohort-wide assignment, optional marker mapping and
 output generation remain serial. The graph still needs to fit in memory.
 
+### Diagnose unresolved coding sequences
+
+Run `python scripts/diagnose_unresolved.py RUN` from the checkout. This
+streams the original indented graph.json and checks totals against summary.json.
+Use `--out DIR` to change the fresh output directory from RUN/diagnosis.
+
+In diagnosis.json each unresolved CDS contributes to one stage and one
+reason. Membership means no accepted family. Position means a family was
+accepted but its locus remained unknown. Causes describe the assignment
+rules, not proof of a biological relocation or an assembly error. Flags and
+blocked-path counts can overlap. An unplaced Panaroo token is a separate
+record and can disable context across multiple contigs. Inspect sample.tsv,
+family.tsv and examples.tsv before changing assignment rules.
+
 ### Within-locus variation
 
 From a checkout, run `python -m pip install -e .` to install the current
