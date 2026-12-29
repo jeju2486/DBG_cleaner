@@ -17,7 +17,7 @@ No local source checkout is required.
 ```sh
 python -m pip install "https://github.com/jeju2486/DBG_cleaner/archive/refs/heads/main.zip"
 dbg-cleaner --help
-dbg-cleaner-run demo --no-unitigs
+dbg-cleaner-run demo
 ```
 
 The demo prints the output directory containing `overview.html` and
@@ -25,8 +25,8 @@ The demo prints the output directory containing `overview.html` and
 parent directory containing the input folders and run the following.
 
 ```sh
-dbg-cleaner-run saureus check --no-unitigs
-dbg-cleaner-run saureus run --no-unitigs
+dbg-cleaner-run saureus check
+dbg-cleaner-run saureus run
 ```
 
 The runner uses the current directory or `ROOT`. It looks for Panaroo
@@ -37,8 +37,12 @@ and a matching Bakta FNA or FASTA under `assemblies/saureus`. Set
 `MANIFEST` for explicit sample mapping or circular contigs. Automatic
 matching uses exact filename stems and assumes open contigs.
 
-Without `--no-unitigs` or `UNITIGS=-`, the dataset runner reads
-`UNITIGS` or `pangwes_saureus_output/saureus/saureus_k61.unitigs`.
+Unitig mapping is off by default. Existing `--no-unitigs` commands still work.
+Add `--with-unitigs` to check or run with the catalogue specified by
+`UNITIGS` or the default `pangwes_saureus_output/saureus/saureus_k61.unitigs`.
+The flag overrides a previous `UNITIGS=-`. Alternatively, pass
+`--unitigs /path/to/graph.unitigs` to enable mapping with a specific file.
+Setting `UNITIGS` alone does not enable mapping.
 Install `pyahocorasick>=2` for large catalogues. The optional
 `ANCHORS` and `POSITIONS` environment variables accept the reviewed
 files described below. Each build creates a fresh directory under

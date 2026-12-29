@@ -123,15 +123,17 @@ def execute(args):
         generate(inputs, RELOCATIONS)
         supplied = inputs / "manifest.tsv"
         pan = inputs / "panaroo"
-        units = inputs / "graph.unitigs"
+        default_units = inputs / "graph.unitigs"
         anchors = positions = None
     else:
         supplied = option("MANIFEST")
         pan = option("PANAROO") or base / species
-        units = option("UNITIGS") or root / f"pangwes_{species}_output" / species / f"{species}_k61.unitigs"
+        default_units = root / f"pangwes_{species}_output" / species / f"{species}_k61.unitigs"
         anchors, positions = option("ANCHORS"), option("POSITIONS")
-    if args.no_unitigs or (not demo and units == Path("-")):
-        units = None
+    units = args.unitigs
+    if args.with_unitigs:
+        override = None if demo else option("UNITIGS")
+        units = override if override and override != Path("-") else default_units
 
     generated = out / "manifest.tsv" if out else None
     prepare(pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
@@ -160,7 +162,12 @@ def main():
     parser.add_argument("species", help="Dataset name or demo for the bundled example")
     parser.add_argument("stage", nargs="?", choices=("check", "run"), default="check",
                         help="Default is check. The demo always builds a graph and preview.")
-    parser.add_argument("--no-unitigs", action="store_true", help="Skip unitig mapping")
+    markers = parser.add_mutually_exclusive_group()
+    markers.add_argument("--with-unitigs", action="store_true",
+                         help="Map markers using UNITIGS or the default dataset catalogue")
+    markers.add_argument("--unitigs", type=Path, metavar="PATH",
+                         help="Enable mapping with this unitig catalogue")
+    markers.add_argument("--no-unitigs", action="store_true", help="Skip unitig mapping (default)")
     args = parser.parse_args()
     if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", args.species):
         parser.error("Invalid dataset name")
