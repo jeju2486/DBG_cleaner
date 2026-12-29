@@ -11,11 +11,11 @@ run association tests, or read or update KOVAR checkpoints.
 ## Install directly with pip
 
 Use Python 3.10 or newer in an activated environment. This installs the
-development branch with the dataset runner, synthetic example and viewer.
+main branch with the dataset runner, synthetic example and viewer.
 No local source checkout is required.
 
 ```sh
-python -m pip install "https://github.com/jeju2486/DBG_cleaner/archive/refs/heads/codex/locus-graph.zip"
+python -m pip install "https://github.com/jeju2486/DBG_cleaner/archive/refs/heads/main.zip"
 dbg-cleaner --help
 dbg-cleaner-run demo --no-unitigs
 ```
