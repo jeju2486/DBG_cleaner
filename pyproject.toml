@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dbg-cleaner"
+version = "0.1.1"
+description = "Occurrence-supported locus graphs with independent carriage and allele calls"
+requires-python = ">=3.10"
+readme = "README.md"
+license = {file = "LICENSE"}
+
+[project.optional-dependencies]
+fast = ["pyahocorasick>=2"]
+
+[project.scripts]
+dbg-cleaner = "dbg_cleaner.__main__:main"
+dbg-cleaner-run = "dbg_cleaner.runner:main"
+
+[tool.setuptools]
+packages = ["dbg_cleaner"]
+
+[tool.setuptools.package-data]
+dbg_cleaner = ["viewer.html"]

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DBG cleaner · Locus graph</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f5;color:#17343a;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:30px 28px 60px}header,.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1,h2,h3,p{margin:0}h1{font-size:32px;letter-spacing:-1px}h2{font-size:21px}h3,.caps{font-size:12px;text-transform:uppercase;letter-spacing:1.4px;color:#49686c;font-weight:700}
+small,.note{color:#526c72;font-size:13px}.top{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+section{background:white;border:1px solid #d8e2e0;border-radius:15px;padding:22px;margin-top:18px;min-width:0}
+select,button{font:inherit;color:inherit;cursor:pointer}select{background:white;padding:7px 12px;border:1px solid #c1d5d4;border-radius:7px;max-width:100%}
+svg{display:block;width:100%;max-height:385px;margin:auto}svg text{font-size:16px;font-weight:700;fill:#17343a}
+g{cursor:pointer}g:focus circle,g:hover circle{stroke:#17343a;stroke-width:3}
+.side{margin:17px 0;border-top:1px solid #e1eae7;padding-top:15px}
+.bar{background:#e8f0ee;border-radius:4px;overflow:hidden;margin:6px 0}.fill{background:#137d74;height:8px}
+code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer}.chip{display:inline-block;margin:6px 6px 0 0;background:#ebf2f0;padding:3px 8px;border-radius:5px}
+.scroll{overflow-x:auto;margin-top:12px}.track{display:flex;align-items:center;min-width:max-content;border-top:1px solid #edf2ef;padding:11px 0}
+.label{width:150px;overflow-wrap:anywhere;position:sticky;left:0;background:white;z-index:1;padding-right:10px}
+.gene{background:#e1f1ee;border:0;border-radius:5px;font-size:14px;font-weight:650;min-width:61px;padding:6px;color:#0a645e}
+.gene.part{color:#8a4c1a;background:#faead5}.gene.selected{background:#664ba3;color:white}
+.gene:disabled{background:#f1f3f3;color:#59666c;border:1px dashed #849598;cursor:default}
+.gene:hover:enabled{outline:2px solid #749994}.gap{color:#57747a;font:12px monospace;text-align:center;min-width:45px;border-bottom:1px solid #88aaa9;padding:0 4px}
+.block{color:#973c15;min-width:45px;text-align:center}.origin{padding:0 10px;color:#3e6566}
+@media(max-width:800px){.top{grid-template-columns:1fr}main{padding:16px}section{padding:15px}.label{width:100px}}
+</style>
+<main>
+<header><div><div class="caps">DBG cleaner &nbsp; / &nbsp; Graph inspection</div><h1>Gene carriage and alleles</h1></div><span id="totals"></span></header>
+<div class="top">
+<section><h2>Observed adjacencies</h2><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
+<p class="note"><b style="color:#137d74">● All samples</b> &nbsp; <b style="color:#ab601d">● Some samples</b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
+<p class="note">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
+<section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><div id="info"></div></section>
+</div>
+<section><div class="row"><h2>Contig paths</h2><label>Region &nbsp;<select id="window"><option value="all">All occurrences</option><option value="2">Selected ± 2</option><option value="5">Selected ± 5</option></select></label></div>
+<p class="note">Arrows show strand. Numbers give gaps in bp. Negative values indicate overlap. ‖ marks an unverified join. Hover for evidence.</p>
+<div class="scroll" id="paths"></div><p class="note" id="issues"></p></section>
+</main>
+<script>
+const graph=/*GRAPH_DATA*/;
+const el=id=>document.getElementById(id);
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const genes=graph.paths.flatMap(p=>p.occurrences);
+const order=[...new Set(genes.map(g=>g.locus).filter(Boolean))];
+const n=graph.samples.length, names={}, seen=Object.create(null), stats={};
+for(const key of order){
+  const l=graph.loci[key], f=l.family;
+  seen[f]=(seen[f]||0)+1;
+  names[key]=f+(l.method==='single_copy_family'?'':'·'+seen[f]);
+  stats[key]={count:Object.keys(l.copies).length, alleles:new Map()};
+  el('choice').add(new Option(names[key],key));
+}
+for(const p of graph.paths)for(const g of p.occurrences){
+  if(!g.locus)continue;
+  const s=stats[g.locus];
+  if(!g.allele)continue;
+  if(!s.alleles.has(g.allele))s.alleles.set(g.allele,new Set());
+  s.alleles.get(g.allele).add(p.sample);
+}
+el('totals').textContent=n+' samples   ·   '+order.length+' loci   ·   '+Object.keys(graph.edges).length+' edges';
+const angle=i=>i*2*Math.PI/order.length;
+const point=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
+function ring(active){
+  const plots={}, nodes=[];
+  order.forEach((key,i)=>{
+    const a=angle(i), s=stats[key], color=key===active?'#664ba3':s.count===n?'#137d74':'#ab601d';
+    const [x,y]=plots[key]=point(a,132),[tx,ty]=point(a,106);
+    let branches='', j=0;
+    for(const samples of s.alleles.values()){
+      const offset=(j++-(s.alleles.size-1)/2)*Math.min(.14,4/order.length/s.alleles.size);
+      const [u,v]=point(a+offset,150+samples.size*50/n);
+      branches+='<path stroke="'+color+'" stroke-width="3" d="M'+x+' '+y+'L'+u+' '+v+'"/><circle cx="'+u+'" cy="'+v+'" r="4" fill="'+color+'"/>';
+    }
+    const name=esc(names[key]);
+    nodes.push('<g tabindex="0" role="button" aria-label="'+name+'" data-key="'+key+'"><title>'+name+' · '+s.count+' carriers</title>'+branches+
+      '<circle cx="'+x+'" cy="'+y+'" r="10" fill="'+color+'"/><text x="'+tx+'" y="'+(ty+5)+'" text-anchor="middle">'+name+'</text></g>');
+  });
+  let lines='';
+  for(const e of Object.values(graph.edges)){
+    const [a,b]=e.ends.map(([k])=>k),[x,y]=plots[a],[u,v]=plots[b];
+    const close=Math.hypot(u-x,v-y)<=264*Math.sin(Math.PI/order.length)+.01;
+    const bend=close ? .68 : .2;
+    const d=a===b?'M'+x+' '+y+'c-36 -30 36 -30 0 0':'M'+x+' '+y+'Q'+(x+u)*bend+' '+(y+v)*bend+' '+u+' '+v;
+    lines+='<path d="'+d+'" fill="none" stroke="'+([a,b].includes(active)?'#947ac6':'#a9c5c2')+'" stroke-width="'+(1+4*e.n_samples/n)+'"><title>'+
+      esc(e.ends.map(([k,end])=>names[k]+' '+end+'′').join(' — '))+' · '+e.n_samples+' samples</title></path>';
+  }
+  el('plot').innerHTML=lines+nodes.join('');
+}
+function inspect(key){
+  if(!key){el('info').textContent='No resolved positions';return}
+  const s=stats[key], locus=graph.loci[key];
+  let html='<div class="side"><h2>'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note" title="'+esc(locus.masked_carriers.join(', '))+'">'+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-locus.masked_carriers.length)+' callable carriers</p><code>'+key+'</code></div><h3>Full sequence alleles</h3>';
+  for(const [aid,samples] of s.alleles){
+    const dna=graph.sequences[graph.alleles[aid].sequence];
+    html+='<details><summary><code>'+aid.slice(0,10)+'</code> &nbsp; '+samples.size+' / '+s.count+'</summary><code>'+esc(dna)+'</code><p class="note">'+esc([...samples].join(', '))+'</p></details><div class="bar"><div class="fill" style="width:'+100*samples.size/s.count+'%"></div></div>';
+  }
+  const links=Object.values(graph.markers).filter(m=>m.locus===key);
+  html+='<div class="side"><h3>Unitig links</h3>'+links.map(m=>'<span class="chip">'+esc(m.unitig)+' · '+m.alleles.length+' allele'+(m.alleles.length===1?'':'s')+'</span>').join('')+(links.length?'':'No assigned hits')+'</div>';
+  el('info').innerHTML=html+'<p class="note">A zero means no assigned detection. Counts include each sample once per allele.</p>';
+}
+function tracks(key){
+  const region=el('window').value;
+  let html='';
+  for(const p of graph.paths){
+    const genes=p.occurrences;
+    const centers=region==='all'?[null]:genes.map((g,i)=>g.locus===key?i:null).filter(i=>i!==null);
+    for(const center of centers){
+      const start=center===null?0:Math.max(0,center-Number(region));
+      const last=center===null?genes.length:Math.min(genes.length,center+Number(region)+1);
+      html+='<div class="track"><div class="label"><b>'+esc(p.sample)+'</b><br><small>'+esc(p.contig)+(p.circular?' · circular':' · linear')+'</small></div>'+(start?'… ':'');
+      for(let i=start;i<last;i++){
+        const g=genes[i],step=p.steps[i],k=g.locus;
+        const title=[g.feature,g.start+'–'+g.end,g.allele||'no allele',...g.flags].join(' · ');
+        const cls=k===key?'selected':k&&stats[k].count<n?'part':'';
+        html+='<button class="gene '+cls+'" title="'+esc(title)+'" '+(k?'data-key="'+k+'"':'disabled')+'>'+(g.strand==='-'?'← ':'')+
+          esc(names[k]||g.family||'?')+(g.strand==='+'?' →':'')+'</button>';
+        if(step&&(i+1<last||step.origin)){
+          const seq=graph.sequences[step.sequence]||'';
+          html+=step.edge?'<span class="gap" title="'+esc([step.kind,seq,step.interval].filter(Boolean).join(' · '))+'">'+step.gap+'</span>':'<span class="block" title="'+esc(step.reason)+'">‖</span>';
+          if(step.origin)html+='<span class="origin">↻ origin</span>';
+        }
+      }
+      html+=(last<genes.length?' …':'')+'</div>';
+    }
+  }
+  el('paths').innerHTML=html;
+  el('issues').textContent=genes.filter(g=>!g.locus&&g.kind==='CDS').length+' unresolved CDS · '+graph.unplaced.length+' unplaced Panaroo records in the full dataset';
+}
+function draw(key){
+  el('choice').value=key;
+  ring(key);inspect(key);tracks(key);
+}
+document.addEventListener('click',e=>{const item=e.target.closest('[data-key]');if(item)draw(item.dataset.key)});
+el('plot').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();draw(e.target.dataset.key)}};
+el('choice').onchange=e=>draw(e.target.value);
+el('window').onchange=()=>tracks(el('choice').value);
+draw(order.find(k=>stats[k].alleles.size>1&&stats[k].count===n)||order[0]);
+</script></html>

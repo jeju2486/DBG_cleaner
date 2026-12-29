@@ -1,7 +1,292 @@
-# DBG_cleaner
+# DBG cleaner
 
-DBG_cleaner is a tool for cleaning pangenome graphs.
+Build an occurrence-supported pangenome graph from Panaroo family membership,
+sample annotations and assemblies. A gene can be carried by every isolate
+and still have multiple alleles. A short sequence match can support several
+alleles without establishing any full allele.
+
+This is a standalone research prototype. It does not prune a de Bruijn graph,
+run association tests, or read or update KOVAR checkpoints.
+
+## Install directly with pip
+
+Use Python 3.10 or newer in an activated environment. This installs the
+development branch with the dataset runner, synthetic example and viewer.
+No local source checkout is required.
+
+```sh
+python -m pip install "https://github.com/jeju2486/DBG_cleaner/archive/refs/heads/codex/locus-graph.zip"
+dbg-cleaner --help
+dbg-cleaner-run demo --no-unitigs
+```
+
+The demo prints the output directory containing `overview.html` and
+`graph/summary.json`. For a dataset named `saureus`, change into the
+parent directory containing the input folders and run the following.
+
+```sh
+dbg-cleaner-run saureus check --no-unitigs
+dbg-cleaner-run saureus run --no-unitigs
+```
+
+The runner uses the current directory or `ROOT`. It looks for Panaroo
+tables under `panaroo_saureus_output/saureus`, annotations under
+`panaroo_saureus_output/bakta` or `panaroo_saureus_output/panaroo_gff`,
+and a matching Bakta FNA or FASTA under `assemblies/saureus`. Set
+`PANAROO`, `GFF_DIR` and `ASSEMBLIES` to override these paths. Set
+`MANIFEST` for explicit sample mapping or circular contigs. Automatic
+matching uses exact filename stems and assumes open contigs.
+
+Without `--no-unitigs` or `UNITIGS=-`, the dataset runner reads
+`UNITIGS` or `pangwes_saureus_output/saureus/saureus_k61.unitigs`.
+Install `pyahocorasick>=2` for large catalogues. The optional
+`ANCHORS` and `POSITIONS` environment variables accept the reviewed
+files described below. Each build creates a fresh directory under
+`dbg_cleaner_output/<species>` unless you set `OUT` to a new path.
+Use `PREVIEW=1` for small runs. The lower-level `dbg-cleaner`
+command accepts explicit file paths and omits markers unless requested.
+
+## Run the example from source
+
+From this checkout with Python 3.10 or newer, use a fresh directory for each
+run. The example and tests use the standard library.
+
+```sh
+python examples/synthetic.py runs/toy
+python -m dbg_cleaner --manifest runs/toy/manifest.tsv --panaroo runs/toy/panaroo --unitigs runs/toy/graph.unitigs --out runs/result
+python -m dbg_cleaner.preview runs/result runs/result/overview.html
+python -m unittest discover -s tests -v
+```
+
+Open `runs/result/overview.html` locally. Select a locus to inspect its
+sequences and unitig links. Use the region selector to limit each row to
+two or five neighbours on each side, clipped at the displayed contig ends.
+The full view also shows paths without the selected locus. Hover over gaps
+for sequence evidence. A closing link requires a declared circular contig.
+The HTML embeds sample identifiers and sequences. Treat it as sensitive
+whenever the inputs are sensitive.
+
+Optional installation with `python -m pip install -e ".[fast]"` adds
+`pyahocorasick` for multi-pattern matching and a `dbg-cleaner` command.
+The fallback iterates over distinct oriented words with `str.find`.
+Use the fallback only for small catalogues.
+
+## Inputs
+
+* **Manifest TSV** has one row per sample with `sample`, `assembly`, `gff`
+  and optional `circular` columns. Assembly FASTA and GFF3 paths are relative
+  to the manifest. List circular FASTA record IDs separated by commas.
+  Other contigs are open paths. Completeness alone cannot close a path.
+  Use the first FASTA header token as the contig ID and one-based inclusive
+  coordinates throughout. FASTA, GFF3, manifest, position and unitig files
+  may be gzipped with a `.gz` extension.
+* **Panaroo directory** contains `gene_presence_absence.csv` with `Gene` and
+  exact sample columns. Each nonempty cell contains one or more semicolon-
+  separated IDs. Include `gene_data.csv` when available. It supplies
+  `gff_file` (sample), `annotation_id` and/or `clustering_id`, `dna_sequence`
+  and optionally `scaffold_name`. Joins use the sample and GFF3 CDS `ID`.
+  Panaroo QC suffixes are recorded. A conflicting join remains unresolved.
+  Supply all CDS annotations, including those Panaroo did not cluster.
+  Explicit GFF3 `gap` and `assembly_gap` features interrupt the path.
+  The reader stops at embedded FASTA and uses the manifest assembly.
+* **Optional unitigs** use two whitespace-separated fields per line, original
+  ID and ACGT sequence. Cuttlefish `.unitigs` and KOVAR reconstruction
+  `unitigs.tsv.gz` with a `unitig sequence` header are supported. A discovery
+  table containing only pattern IDs cannot supply the missing DNA.
+  Different IDs for identical or reverse-complement sequences are preserved.
+* **Optional reviewed positions** use `--positions positions.tsv` with
+  `sample`, `feature` (original GFF3 ID) and `position`. The label is scoped
+  to its Panaroo family. For any family represented in the file, every
+  unlisted copy stays unresolved. This permits a reviewed external mapping
+  to separate mutually exclusive positions or identify multiple copies at
+  one position. Unknown or duplicate mapping keys are errors.
+
+## Iterative anchoring
+
+The default builder starts with one resolved occurrence per sample and
+excludes families with unresolved membership evidence or external position
+labels. Each round projects verified path segments onto the current anchors.
+For example, A–F–B and C–F–D suggest alternative positions for F if both
+A–B and C–D occur elsewhere in the projection without F. The two sites
+must have four distinct flanking families. Facing ends preserve strand
+and identify a reverse traversal with its forward counterpart.
+
+Candidates that depend on another proposed demotion are held back together.
+The remaining candidates lose anchor status simultaneously. All gene
+occurrences stay in their original paths. Another round recomputes neighbours
+until the anchor set stops changing. Each changing round removes at least
+one anchor, so there is no iteration cutoff. This is a conservative heuristic
+for locating observations, not an inference of the evolutionary event.
+
+The `anchoring` record in `graph.json` lists initial and retained families,
+rounds with demotion evidence and competing candidates, and final junction
+traversals. The last round records convergence. Empty interiors represent
+observed traversals. Unknown genes, tied starts, gaps and contig ends break
+the projection. Only explicit circles allow wrapping. Projected neighbours
+never supply physical edges.
+
+After refinement, distinct sites need observed coexisting copies or
+reciprocal bypasses. Copies without a supported placement stay unresolved
+once a family is split. Repeats within a junction fall back to local context.
+Universal cassettes can remain merged if no individual member has two
+supported contexts. When independent evidence establishes the backbone,
+`--anchors families.txt` restricts the initial candidates to the listed
+eligible family names, one per line. This does not freeze their positions.
+For example, selecting A, B, C and D allows X–F–Y to be compared between
+A–B and C–D. Choosing these anchors assumes the cassette is the variable
+segment. The same two paths alone cannot establish which segment moved.
+
+Reproduce the two-round example with fresh paths:
+
+```sh
+python examples/synthetic.py runs/moving --relocations
+python -m dbg_cleaner --manifest runs/moving/manifest.tsv --panaroo runs/moving/panaroo --unitigs runs/moving/graph.unitigs --out runs/moving-result
+python -m dbg_cleaner.preview runs/moving-result runs/moving-result/overview.html
+```
+
+X leaves the anchor set first, followed by F. Five anchors remain.
+F has two assigned positions and X has three. Both families occur in all
+five samples, including the isolated F–X fragment with unresolved positions.
+
+## How to read the graph
+
+`graph.json` is the primary record. Its schema is `dbg-cleaner-1`. All
+matrix IDs except family names are keys in this file. Keep the original inputs for provenance,
+including terminal sequence outside observed gene pairs.
+
+1. **Paths** preserve sample, contig, length, topology and ordered
+   `occurrences`. Each occurrence has its own ID, coordinates, strand,
+   ordinal, annotation ID, source line, flags and sequence ID. The
+   `steps` list retains successive occurrence pairs, gap lengths, raw gap
+   sequence IDs and origin crossings. An unverified join has a reason
+   and a null edge. There is no step between different contigs.
+2. **Loci** store family, assignment method, positional evidence, per-sample
+   assigned copy counts and masked carriers. Families observed at most once
+   per sample without evidence of relocation are provisional single-copy
+   loci. For repeats without separable junctions, two or more
+   distinct complete contexts in one sample supply evidence for positions.
+   A context consists of immediately adjacent, oriented single-copy family
+   ends in the focal gene's orientation. Neighbour changes can share a
+   position when one end stays fixed and the contexts never co-occur.
+   A unique one-sided match is flagged. Competing or unsupported placements
+   retain their context and available candidates. Coordinate shifts and
+   marker identity do not define positions. Reviewed labels take precedence.
+3. **Edges** join the facing 5′ or 3′ ends of two resolved occurrences.
+   The unordered end pair is invariant to reversal. Each edge lists directed
+   occurrence pairs, distinct samples and a sample count. Follow the original
+   path to reconstruct a traversal. Combining supported edges from different
+   samples can invent an unsupported longer path.
+4. **Alleles** link a locus and an exact oriented CDS sequence. An allele ID
+   can be traced back through `occurrences[].allele`. Sequence IDs are SHA-256
+   digests of uppercase DNA, shared across positions. Other IDs are versioned
+   by the schema and depend on the family, placement or observation.
+   Rebuilding on another cohort can change locus IDs.
+5. **Intervals** link positive gap sequences to oriented edge ends. Sequence
+   orientation follows the canonical end order. Both raw and canonical DNA
+   are retained in `sequences`. Equal ends use the lexicographically smaller
+   strand. Zero gaps and overlaps have no interval allele. Ambiguous DNA
+   remains recorded with `callable=false`.
+6. **Markers** link a locus and original unitig ID to every supported full
+   allele. Exact matches on either strand, including origin crossings, are
+   recorded in `hits.tsv`. A hit must fit inside a single resolved CDS to
+   create a marker call. Boundary, overlap, interval, unresolved and outside
+   hits remain evidence. Wrapped hit ends are reported modulo contig length.
+   Unmatched unitig IDs and sequences remain in `unitigs`.
+
+## Calls and masks
+
+Each matrix is a TSV with one feature per row and sample columns in manifest
+order. **Zero means no assigned detection.** An unresolved hit alone leaves
+both candidate positions at zero. A resolved hit remains positive even when
+another hit is ambiguous.
+
+| Output | Meaning of 1 |
+| --- | --- |
+| `family_carriage.tsv` | A single-family annotation or unplaced Panaroo membership supports the family, regardless of position |
+| `carriage.tsv` | At least one assigned annotated CDS at this locus |
+| `alleles.tsv` | At least one resolved copy of this exact locus allele |
+| `markers.tsv` | An exact unitig hit assigned to this locus |
+| `allele_callable.tsv` | One assigned copy, a resolved allele and no unresolved copy of this family in the sample |
+| `marker_callable.tsv` | The parent allele is callable and a potential hit was not left solely ambiguous by overlapping features |
+| `intervals.tsv` | This resolved intergenic sequence was observed with these flanking ends |
+
+The positive calls preserve evidence even for masked samples. A partial CDS,
+ambiguous sequence, QC suffix, incomplete frame or disagreement with Panaroo
+DNA can retain carriage while leaving the allele unresolved. Split or
+duplicate IDs cannot establish a position. The reader trusts annotations
+for CDS boundaries and does not validate protein function.
+
+For future conditional analyses, compare carriage across the cohort. Use the
+A mask for A alleles versus B carriage, the B mask for A carriage versus B
+alleles and their intersection for joint allele comparisons. Substitute the
+specific marker mask when testing a marker. Keep both carriage states of the
+other locus in each mixed comparison. Carriage significance never gates a
+feature. Interval callability needs its own future analysis.
+
+`uncertainty.tsv` indexes flagged occurrences, blocked steps and unmatched
+Panaroo memberships. See `hits.tsv` for marker uncertainty and
+`loci[].masked_carriers` in the graph for carrier exclusions.
+`summary.json` reports counts, the matcher and elapsed build time through
+writing the graph and matrices. It excludes preview generation and testing.
+
+## Ground truth and limits
+
+The generator uses short artificial CDSs and simulated Panaroo-shaped
+tables. No external pangenome caller ran. The expected directed paths in
+`tests/test_graph.py` are specified separately from the builder.
+
+| Synthetic case | Expected observation |
+| --- | --- |
+| Synonymous change at B | Six carriers, two disjoint groups of three and one shared unitig (103) |
+| Optional X | Three carriers and two alleles. Only the bypass sample supports A–B |
+| Two F positions | One coding sequence, different locus and allele IDs, separate links to cf.407 |
+| Reversed contig | Reversed traversal, matching oriented ends and coding alleles |
+| Circular contig | Only the declared circle supports the E–A origin step |
+| C–D gap change | Two interval sequences observed in five samples and one sample |
+| Unknown sample | An unclustered CDS blocks A–B, E is carried with ambiguous DNA, and an isolated F has two candidates |
+
+The six-sample example yielded 46 occurrences on eight contigs, eight gene
+loci, ten full alleles, ten distinct oriented edges and 37 supported
+occurrence pairs. The audit found all 37 expected pairs exactly once with
+no additional pairs. One local Windows run using Python 3.11 and the
+standard-library matcher took 0.033 seconds. This is a small correctness
+example. No speedup, population-scale performance or biological accuracy
+has been established.
+
+Important limitations include single-copy relocation, tandem repeats, missing
+annotations and incomplete provenance. A cluster that moves without observed
+duplication can stay merged. Indistinguishable repeats can remain unassigned.
+If a Panaroo member lacks a GFF placement, all steps on its possible contigs
+are retained as unverified. Without a usable scaffold this affects the
+entire sample. Supply matching annotations before interpreting edge counts.
+CDSs crossing the origin as multiple rows are unresolved. Coordinates outside
+the FASTA record are rejected. An unannotated gap in a scaffold cannot always
+be distinguished from ambiguous sequence. The graph remains in memory,
+matrices are dense on disk and the optional viewer targets small examples.
+The marker matcher streams hits but rereads each assembly. The optional
+accelerated path has not been benchmarked.
+
+## Reuse decisions
+
+[Panaroo outputs](https://github.com/gtonkinhill/panaroo/blob/master/docs/gettingstarted/output.md)
+already supply family membership. Using the original annotations also keeps
+unclustered CDSs in the path. The input conventions follow KOVAR's sample
+manifest, Panaroo ID joins and two-strand matching, with an added GFF column.
+This separate dataset has no KOVAR runtime dependency.
+
+[anvi’o gene-order graphs](https://anvio.org/help/main/programs/anvi-pan-genome-graph/)
+can export intermediate tables including genome mappings and orientations.
+A useful next comparison is to crosswalk reviewed positions to the optional
+position TSV and score the same known paths, copy assignments and unresolved
+rates. Check short-contig filters and grouping before interpreting differences.
+There is no automatic anvi’o ID crosswalk here.
+
+[Pandora](https://github.com/iqbal-lab-org/pandora) can add read-based
+genotyping within local reference graphs. Its local graphs do not supply the
+ordered sample paths required here. A good reason to add it would be evidence
+of variants missed by exact alleles and markers. Neither external tool has
+been benchmarked against this implementation.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+MIT. See [LICENSE](LICENSE).
