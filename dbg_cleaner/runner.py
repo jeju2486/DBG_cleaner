@@ -1,19 +1,22 @@
-"""Check dataset inputs or build a fresh locus graph with the installed package."""
+"""Check inputs, build a locus graph or reuse compatible stages."""
 import argparse
 import csv
-from datetime import datetime
 from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
 import re
 import sys
-import tempfile
+from tempfile import TemporaryDirectory
+from time import perf_counter
 
-from .__main__ import run
+from .__main__ import build_graph
+from .alignment import cache
+from .preview import render_cohort
+from .rerun import Run, digest, exclusive, signature
 from .inputs import check_sample, has_embedded_fasta, manifest, reader
 from .parallel import add_threads, ordered_jobs
-from .variation import thresholds, validate
+from .variation import filter_cache, thresholds, validate
 from .synthetic import generate, RELOCATIONS
 
 
@@ -94,16 +97,21 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
     print("Samples:", len(samples), "Panaroo:", pan, "Unitigs:", units)
     print("Using embedded GFF FASTA:", sum(a == g for a, g, _ in samples.values()), flush=True)
     if not output or validate:
-        print("Checking coordinates with up to", min(len(samples), threads), "workers", flush=True)
-        errors = list(filter(None, ordered_jobs(check_sample, samples.items(), threads, len(samples))))
-        if errors:
-            raise ValueError(f"{len(errors)} samples failed input checks.\n" + "\n".join(errors[:5]))
+        check_coordinates(samples, threads)
     if output and not supplied:
         with Path(output).open("x", encoding="utf8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
             writer.writerow(["sample", "assembly", "gff", "circular"])
             for name, (assembly, gff, _) in samples.items():
                 writer.writerow([name, assembly, gff, ""])
+    return samples
+
+
+def check_coordinates(samples, threads):
+    print("Checking coordinates with up to", min(len(samples), threads), "workers", flush=True)
+    errors = list(filter(None, ordered_jobs(check_sample, samples.items(), threads, len(samples))))
+    if errors:
+        raise ValueError(f"{len(errors)} samples failed input checks.\n" + "\n".join(errors[:5]))
 
 
 def option(key):
@@ -113,25 +121,33 @@ def option(key):
 
 def execute(args):
     validate(args.maf, args.min_call_rate)
+    if args.msa_dir is not None and not args.msa_dir.is_dir():
+        raise ValueError(f"Missing alignment directory: {args.msa_dir}")
+    root = option("ROOT") or Path.cwd()
+    if args.stage == "check" and args.species != "demo":
+        if args.clean:
+            raise ValueError("--clean requires run or all")
+        return dataset(args, root, None)
+    out = option("OUT") or root / "dbg_cleaner_output" / args.species
+    print("Run directory:", out, flush=True)
+    with exclusive(out):
+        dataset(args, root, Run(out, args.species))
+
+
+def dataset(args, root, state):
     species = args.species
     demo = species == "demo"
-    root = option("ROOT") or Path.cwd()
-    out = None
-    if args.stage in ("run", "all") or demo:
-        out = option("OUT")
-        if out is None:
-            parent = root / "dbg_cleaner_output" / species
-            parent.mkdir(parents=True, exist_ok=True)
-            out = Path(tempfile.mkdtemp(prefix=datetime.now().strftime("%Y%m%d-%H%M%S-"), dir=parent))
-        else:
-            out.mkdir(parents=True, exist_ok=False)
-        print("Run directory:", out, flush=True)
+    out = state.root if state else None
 
     base = root / f"panaroo_{species}_output"
     gffs = option("GFF_DIR") or (base / "bakta" if (base / "bakta").is_dir() else base / "panaroo_gff")
     if demo:
         inputs = out / "input"
-        generate(inputs, RELOCATIONS)
+        key = signature(sources=["synthetic.py"])
+        if args.clean or not state.matches("demo", key):
+            with TemporaryDirectory(dir=out) as tmp:
+                generate(Path(tmp) / "input", RELOCATIONS)
+                state.publish("demo", key, Path(tmp))
         supplied = inputs / "manifest.tsv"
         pan = inputs / "panaroo"
         default_units = inputs / "graph.unitigs"
@@ -146,26 +162,115 @@ def execute(args):
         override = None if demo else option("UNITIGS")
         units = override if override and override != Path("-") else default_units
 
-    generated = out / "manifest.tsv" if out else None
-    prepare(pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
-            supplied, anchors, positions, generated, args.threads, validate=args.stage == "all")
+    inputs = (pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
+              supplied, anchors, positions)
     if not out:
+        prepare(*inputs, None, args.threads)
         print("Input paths, sample headings, contig IDs and coordinates checked. No graph built.")
         return
+    with TemporaryDirectory(dir=out) as tmp:
+        generated = Path(tmp) / "manifest.tsv"
+        samples = prepare(*inputs, generated, args.threads)
+        manifest_path = supplied or generated
+        msa = args.msa_dir or pan / "aligned_gene_sequences"
+        msa_files = sorted(p for p in msa.glob("*") if p.is_file() and p.suffix in
+                           {".fas", ".fasta", ".fa", ".aln"})
+        files = {p for a, g, _ in samples.values() for p in (a, g)}
+        extras = [pan / "gene_presence_absence.csv", pan / "gene_data.csv", units, positions, anchors]
+        files.update(p for p in extras if p and p.exists())
+        state.protected = {p.resolve() for p in [*files, *msa_files, manifest_path]}
+        if supplied and supplied.resolve() == out / "manifest.tsv":
+            # A previously generated manifest explicitly supplied as input is now user-owned.
+            state.stages.pop("manifest", None)
+            state.save()
+        graph_key = signature(digest(manifest_path), [str(p) if p else None for p in extras],
+                              [(str(p.absolute()), str(p.resolve()), digest(p)) for p in sorted(files)],
+                              sources=["inputs.py", "graph.py", "anchors.py", "consensus.py",
+                                       "markers.py", "__main__.py", "parallel.py"])
+        previous = state.stages.get("graph", {})
+        checked = not args.clean and previous.get("key") == graph_key and previous.get("checked")
+        if args.stage == "all" and not checked:
+            check_coordinates(samples, args.threads)
+            checked = True
+        if args.clean:
+            state.discard(*(s for s in state.stages if s != "demo"))
+        if not supplied:
+            key = digest(generated)
+            if not state.matches("manifest", key):
+                state.publish("manifest", key, Path(tmp))
+        elif "manifest" in state.stages:
+            state.discard("manifest")
+    pipeline(state, args, graph_key, samples, pan, units, positions, anchors, bool(checked), msa, msa_files)
 
-    graph = out / "graph"
-    preview = demo or args.stage == "all" or os.getenv("PREVIEW") == "1"
-    overview = out / "overview.html" if preview else None
-    print(f"Building graph with up to {args.threads} sample workers", flush=True)
-    summary = run(supplied or generated, pan, graph, units, positions, anchors,
-                  threads=args.threads, overview=overview, analysis_root=out,
-                  maf=args.maf, min_call_rate=args.min_call_rate, msa_dir=args.msa_dir)
+
+def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, checked, msa, msa_files):
+    import pymafft
+
+    out = state.root
+    graph = None
+
+    def load_graph():
+        nonlocal graph
+        if graph is None:
+            with (out / "graph" / "graph.json").open(encoding="utf8") as stream:
+                graph = json.load(stream)
+        return graph
+
+    if not state.matches("graph", graph_key):
+        print(f"Building graph with up to {args.threads} sample workers", flush=True)
+        with TemporaryDirectory(dir=out) as tmp:
+            graph, summary = build_graph(samples, pan, Path(tmp) / "graph", units,
+                                         positions, anchors, args.threads)
+            state.publish("graph", graph_key, Path(tmp), summary=summary, checked=checked)
+    elif checked and not state.stages["graph"]["checked"]:
+        state.stages["graph"]["checked"] = True
+        state.save()
+
+    alignment_key = signature(graph_key, state.stages["graph"]["files"]["graph/graph.json"],
+                              pymafft.__version__, [(str(p), digest(p)) for p in msa_files],
+                              sources=["alignment.py"])
+    if not state.matches("alignments", alignment_key):
+        print("Aligning callable alleles", flush=True)
+        with TemporaryDirectory(dir=out) as tmp:
+            data = load_graph()
+            start = perf_counter()
+            cache(data, Path(tmp) / "alignments", msa, args.threads)
+            state.publish("alignments", alignment_key, Path(tmp), seconds=perf_counter() - start)
+
+    analysis_key = signature(alignment_key, state.stages["alignments"]["files"],
+                             args.maf, args.min_call_rate, sources=["variation.py"])
+    if not state.matches("analysis", analysis_key):
+        print("Filtering variants", flush=True)
+        with TemporaryDirectory(dir=out) as tmp:
+            start = perf_counter()
+            counts = filter_cache(out / "alignments", Path(tmp) / "analysis", args.maf, args.min_call_rate)
+            state.publish("analysis", analysis_key, Path(tmp), counts=counts, seconds=perf_counter() - start)
+
+    summary = dict(state.stages["graph"]["summary"])
+    summary["analysis"] = state.stages["analysis"]["counts"]
+    summary["analysis_seconds"] = round(sum(state.stages[s]["seconds"] for s in ("alignments", "analysis")), 6)
     report = json.dumps(summary, indent=2)
+    key = signature(analysis_key, report)
+    if not state.matches("summary", key):
+        with TemporaryDirectory(dir=out) as tmp:
+            (Path(tmp) / "graph").mkdir()
+            (Path(tmp) / "graph" / "summary.json").write_text(report, encoding="utf8")
+            (Path(tmp) / "run.log").write_text(report + "\n", encoding="utf8")
+            state.publish("summary", key, Path(tmp))
     print(report)
-    print("Summary:", graph / "summary.json")
-    (out / "run.log").write_text(report + "\n", encoding="utf8")
-    if overview:
-        print("Preview:", overview)
+    print("Summary:", out / "graph" / "summary.json")
+
+    preview_key = signature(analysis_key, state.stages["analysis"]["files"],
+                            sources=["preview.py", "viewer.html"])
+    if args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1":
+        if not state.matches("preview", preview_key):
+            print("Writing cohort preview", flush=True)
+            with TemporaryDirectory(dir=out) as tmp:
+                render_cohort(load_graph(), Path(tmp) / "overview.html", out)
+                state.publish("preview", preview_key, Path(tmp))
+        print("Preview:", out / "overview.html")
+    elif "preview" in state.stages and state.stages["preview"]["key"] != preview_key:
+        state.discard("preview")
 
 
 def main():
@@ -178,6 +283,7 @@ def main():
     parser.add_argument("stage", nargs="?", choices=("check", "run", "all"), default="check",
                         help="check inputs (default), run the builder, or all for checks, build and preview")
     add_threads(parser)
+    parser.add_argument("--clean", action="store_true", help="Rebuild managed outputs for this run")
     thresholds(parser)
     parser.add_argument("--msa-dir", type=Path, help="Existing per-family alignments")
     markers = parser.add_mutually_exclusive_group()

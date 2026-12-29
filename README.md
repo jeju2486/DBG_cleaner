@@ -134,10 +134,39 @@ The flag overrides a previous `UNITIGS=-`. Alternatively, pass
 Setting `UNITIGS` alone does not enable mapping.
 Install `pyahocorasick>=2` for large catalogues. The optional
 `ANCHORS` and `POSITIONS` environment variables accept the reviewed
-files described below. Each build creates a fresh directory under
-`dbg_cleaner_output/<species>` unless you set `OUT` to a new path.
-Use `PREVIEW=1` for small runs. The lower-level `dbg-cleaner`
-command accepts explicit file paths and omits markers unless requested.
+files described below. Use `PREVIEW=1` to include the viewer with `run`.
+
+### Reruns and development builds
+
+The dataset runner writes directly into `dbg_cleaner_output/<species>/`
+under `ROOT`. Set `OUT` to select another run directory. The existing
+zoo-ardbeg wrapper forwards the same options.
+
+```sh
+THREADS=24 dbg-cleaner-run saureus all
+THREADS=24 dbg-cleaner-run saureus all --maf 0.01
+THREADS=24 dbg-cleaner-run saureus all --clean
+```
+
+The runner records compatibility keys and file checksums in
+`.dbg-cleaner.json`. Keep this file with the results. On reruns it checks
+input content, relevant code, settings and generated files. The terminal
+prints which stages were reused. Summary timings describe the original
+stage computations, including any reused stages.
+
+- Changing threads alone allows reuse. Changes to the assemblies, annotation,
+  Panaroo tables, reviewed assignments or unitig inputs rebuild the graph.
+- Changing external alignments starts at alignment. Changing MAF or call
+  rate starts at filtering. A missing viewer can be regenerated with `all`.
+- `--clean` forces a rebuild of runner-managed files for the selected run.
+  It leaves unrelated files, separately generated diagnoses, older timestamped
+  directories and other species alone. Standalone `check` does not clean.
+- The first run after upgrading builds fresh. Older outputs lack compatibility
+  records. If an unmanaged file occupies a required path, select a different
+  `OUT` or move the conflicting file. Only one writer may use a run at a time.
+
+The lower-level `dbg-cleaner` command still requires a new `--out` directory,
+accepts explicit input paths and omits markers unless requested.
 
 ## Run the example from source
 

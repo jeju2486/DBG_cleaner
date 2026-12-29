@@ -88,7 +88,9 @@ def cache(graph, folder, msa_dir, threads):
                     break
 
     def jobs():
-        for key, locus in graph["loci"].items():
+        # Fresh graphs use insertion order and reloaded graphs use sorted JSON keys.
+        for key in sorted(graph["loci"]):
+            locus = graph["loci"][key]
             calls = by_locus.pop(key, {})
             ids = sorted(set(calls.values()))
             dna = {a: graph["sequences"][graph["alleles"][a]["sequence"]] for a in ids}

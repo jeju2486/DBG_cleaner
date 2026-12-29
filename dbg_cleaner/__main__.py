@@ -80,13 +80,29 @@ def matrices(out, graph, marker_calls, ambiguous):
 
 def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None, threads=1,
         overview=None, analysis_root=None, maf=.05, min_call_rate=1.0, msa_dir=None):
-    start = perf_counter()
     validate(maf, min_call_rate)
     if msa_dir is not None and not msa_dir.is_dir():
         raise ValueError(f"Missing alignment directory: {msa_dir}")
     if out.exists():
         raise FileExistsError(f"Choose a fresh output directory: {out}")
-    samples = manifest(manifest_path)
+    graph, summary = build_graph(manifest(manifest_path), panaroo, out, unitigs, positions, anchors, threads)
+    if analysis_root:
+        started = perf_counter()
+        print("Aligning callable alleles and filtering variants", flush=True)
+        cache(graph, analysis_root / "alignments", msa_dir or panaroo / "aligned_gene_sequences", threads)
+        summary["analysis"] = filter_cache(analysis_root / "alignments", analysis_root / "analysis",
+                                           maf, min_call_rate)
+        summary["analysis_seconds"] = round(perf_counter() - started, 6)
+    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+    if overview:
+        from .preview import render_cohort
+        print("Writing cohort preview:", overview, flush=True)
+        render_cohort(graph, overview, analysis_root)
+    return summary
+
+
+def build_graph(samples, panaroo, out, unitigs, positions, anchors, threads):
+    start = perf_counter()
     units = catalogue(unitigs)
     graph = build(samples, panaroo, positions, anchors, threads)
     out.mkdir(parents=True)
@@ -117,19 +133,7 @@ def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None,
     summary["consensus_assigned_cds"] = expansion["assigned"]
     summary["junction_traversals"] = len(audit["junctions"])
     summary["build_seconds"] = round(perf_counter() - start, 6)
-    if analysis_root:
-        started = perf_counter()
-        print("Aligning callable alleles and filtering variants", flush=True)
-        cache(graph, analysis_root / "alignments", msa_dir or panaroo / "aligned_gene_sequences", threads)
-        summary["analysis"] = filter_cache(analysis_root / "alignments", analysis_root / "analysis",
-                                           maf, min_call_rate)
-        summary["analysis_seconds"] = round(perf_counter() - started, 6)
-    (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
-    if overview:
-        from .preview import render_cohort
-        print("Writing cohort preview:", overview, flush=True)
-        render_cohort(graph, overview, analysis_root)
-    return summary
+    return graph, summary
 
 
 def main():
