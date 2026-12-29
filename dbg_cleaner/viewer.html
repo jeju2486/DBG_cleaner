@@ -28,11 +28,12 @@ code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{curso
 <div class="top">
 <section><h2>Observed adjacencies</h2><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
 <p class="note"><b style="color:#137d74">● All samples</b> &nbsp; <b style="color:#ab601d">● Some samples</b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
-<p class="note">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
+<p class="note" id="legend">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
 <section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><div id="info"></div></section>
 </div>
 <section><div class="row"><h2>Contig paths</h2><label>Region &nbsp;<select id="window"><option value="all">All occurrences</option><option value="2">Selected ± 2</option><option value="5">Selected ± 5</option></select></label></div>
 <p class="note">Arrows show strand. Numbers give gaps in bp. Negative values indicate overlap. ‖ marks an unverified join. Hover for evidence.</p>
+<select id="sample" aria-label="Sample" hidden></select>
 <div class="scroll" id="paths"></div><p class="note" id="issues"></p></section>
 </main>
 <script>
@@ -40,13 +41,14 @@ const graph=/*GRAPH_DATA*/;
 const el=id=>document.getElementById(id);
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const genes=graph.paths.flatMap(p=>p.occurrences);
-const order=[...new Set(genes.map(g=>g.locus).filter(Boolean))];
+const paged=!!graph.folder;
+const order=paged?Object.keys(graph.loci):[...new Set(genes.map(g=>g.locus).filter(Boolean))];
 const n=graph.samples.length, names={}, seen=Object.create(null), stats={};
 for(const key of order){
   const l=graph.loci[key], f=l.family;
   seen[f]=(seen[f]||0)+1;
   names[key]=f+(l.method==='single_copy_family'?'':'·'+seen[f]);
-  stats[key]={count:Object.keys(l.copies).length, alleles:new Map()};
+  stats[key]={count:l.count??Object.keys(l.copies).length, alleles:new Map()};
   el('choice').add(new Option(names[key],key));
 }
 for(const p of graph.paths)for(const g of p.occurrences){
@@ -60,14 +62,34 @@ el('totals').textContent=n+' samples   ·   '+order.length+' loci   ·   '+Objec
 const angle=i=>i*2*Math.PI/order.length;
 const point=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
 function ring(active){
+  if(order.length>32){
+    el('legend').textContent='Spoke length shows allele diversity on a log scale. Curves show observed edges at the selected locus. Use the selector to inspect any locus.';
+    const points={}, strokes=['',''], diversity=k=>graph.loci[k].diversity??stats[k].alleles.size;
+    const max=order.reduce((m,k)=>Math.max(m,diversity(k)),1);
+    order.forEach((k,i)=>{
+      const a=angle(i), p=points[k]=point(a,132);
+      strokes[Number(stats[k].count===n)]+='M'+p+'L'+point(a,134+65*Math.log1p(diversity(k))/Math.log1p(max));
+    });
+    const p=points[active];
+    let html=strokes.map((d,i)=>'<path d="'+d+'" stroke="'+(i?'#137d74':'#ab601d')+'" stroke-width="1.2"/>').join('');
+    for(const e of Object.values(graph.edges)){
+      const keys=e.ends.map(x=>x[0]);
+      if(!keys.includes(active))continue;
+      const other=keys.find(k=>k!==active)||active;
+      html+='<path d="M'+p+'Q0 0 '+points[other]+'" fill="none" stroke="#947ac6"><title>'+esc(names[other])+' · '+e.n_samples+' samples</title></path>';
+    }
+    el('plot').innerHTML=html+'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="6" fill="#664ba3"/>';
+    return;
+  }
   const plots={}, nodes=[];
   order.forEach((key,i)=>{
     const a=angle(i), s=stats[key], color=key===active?'#664ba3':s.count===n?'#137d74':'#ab601d';
     const [x,y]=plots[key]=point(a,132),[tx,ty]=point(a,106);
     let branches='', j=0;
-    for(const samples of s.alleles.values()){
-      const offset=(j++-(s.alleles.size-1)/2)*Math.min(.14,4/order.length/s.alleles.size);
-      const [u,v]=point(a+offset,150+samples.size*50/n);
+    const counts=paged?graph.loci[key].counts:[...s.alleles.values()].map(a=>a.size);
+    for(const count of counts){
+      const offset=(j++-(counts.length-1)/2)*Math.min(.14,4/order.length/counts.length);
+      const [u,v]=point(a+offset,150+count*50/n);
       branches+='<path stroke="'+color+'" stroke-width="3" d="M'+x+' '+y+'L'+u+' '+v+'"/><circle cx="'+u+'" cy="'+v+'" r="4" fill="'+color+'"/>';
     }
     const name=esc(names[key]);
@@ -85,15 +107,20 @@ function ring(active){
   }
   el('plot').innerHTML=lines+nodes.join('');
 }
-function inspect(key){
+function inspect(key,detail){
   if(!key){el('info').textContent='No resolved positions';return}
   const s=stats[key], locus=graph.loci[key];
+  if(paged){
+    locus.masked_carriers=detail.masked;
+    s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
+  }
   let html='<div class="side"><h2>'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note" title="'+esc(locus.masked_carriers.join(', '))+'">'+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-locus.masked_carriers.length)+' callable carriers</p><code>'+key+'</code></div><h3>Full sequence alleles</h3>';
+  let ai=0;
   for(const [aid,samples] of s.alleles){
-    const dna=graph.sequences[graph.alleles[aid].sequence];
+    const dna=paged?detail.alleles[ai++][2]:graph.sequences[graph.alleles[aid].sequence];
     html+='<details><summary><code>'+aid.slice(0,10)+'</code> &nbsp; '+samples.size+' / '+s.count+'</summary><code>'+esc(dna)+'</code><p class="note">'+esc([...samples].join(', '))+'</p></details><div class="bar"><div class="fill" style="width:'+100*samples.size/s.count+'%"></div></div>';
   }
-  const links=Object.values(graph.markers).filter(m=>m.locus===key);
+  const links=paged?detail.markers:Object.values(graph.markers).filter(m=>m.locus===key);
   html+='<div class="side"><h3>Unitig links</h3>'+links.map(m=>'<span class="chip">'+esc(m.unitig)+' · '+m.alleles.length+' allele'+(m.alleles.length===1?'':'s')+'</span>').join('')+(links.length?'':'No assigned hits')+'</div>';
   el('info').innerHTML=html+'<p class="note">A zero means no assigned detection. Counts include each sample once per allele.</p>';
 }
@@ -123,15 +150,37 @@ function tracks(key){
     }
   }
   el('paths').innerHTML=html;
-  el('issues').textContent=genes.filter(g=>!g.locus&&g.kind==='CDS').length+' unresolved CDS · '+graph.unplaced.length+' unplaced Panaroo records in the full dataset';
+  el('issues').textContent=(graph.unresolved??genes.filter(g=>!g.locus&&g.kind==='CDS').length)+' unresolved CDS · '+(graph.unplacedCount??graph.unplaced.length)+' unplaced Panaroo records in the full dataset';
+}
+function loadPart(name,panel){
+  el(panel).textContent='Loading…';
+  const script=document.createElement('script');
+  script.src=encodeURIComponent(graph.folder)+'/'+name+'.js';
+  script.onerror=()=>{el(panel).textContent='Missing preview data. Keep the HTML and data directory together.';script.remove()};
+  script.onload=()=>script.remove();
+  document.head.append(script);
+}
+function receivePart(name,data){
+  const key=el('choice').value;
+  if(name==='s'+el('sample').value){
+    graph.paths=data.paths;graph.sequences=data.sequences;tracks(key);
+  }else if(graph.loci[key]?.part===name)inspect(key,data);
+}
+if(paged){
+  el('sample').hidden=false;
+  graph.samples.forEach((s,i)=>el('sample').add(new Option(s,i)));
+  el('sample').onchange=()=>loadPart('s'+el('sample').value,'paths');
 }
 function draw(key){
   el('choice').value=key;
-  ring(key);inspect(key);tracks(key);
+  ring(key);
+  if(paged&&key)loadPart(graph.loci[key].part,'info');else inspect(key);
+  tracks(key);
 }
 document.addEventListener('click',e=>{const item=e.target.closest('[data-key]');if(item)draw(item.dataset.key)});
 el('plot').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();draw(e.target.dataset.key)}};
 el('choice').onchange=e=>draw(e.target.value);
 el('window').onchange=()=>tracks(el('choice').value);
-draw(order.find(k=>stats[k].alleles.size>1&&stats[k].count===n)||order[0]);
+draw(order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
+if(paged)el('sample').onchange();
 </script></html>

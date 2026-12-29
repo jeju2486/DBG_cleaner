@@ -98,6 +98,15 @@ def panaroo(folder, samples):
     return members, data
 
 
+def check_sample(job):
+    name, sources = job
+    try:
+        load_sample(name, *sources)
+    except (ValueError, OSError) as exc:
+        return f"{name}: {exc}"
+    return None
+
+
 def load_sample(sample, assembly, gff, circles):
     genome = fasta(assembly, embedded=assembly == gff)
     if circles - genome.keys():

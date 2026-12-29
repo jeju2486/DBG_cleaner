@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 
 from .inputs import DNA, SUFFIXES, annotate, load_sample, panaroo, rc, table
 from .anchors import refine, resolved_sites
+from .parallel import ordered_jobs
 
 
 def identifier(kind, *parts):
@@ -12,56 +13,77 @@ def identifier(kind, *parts):
     return kind + hashlib.sha256(raw).hexdigest()[:24]
 
 
-def read_paths(samples, folder, intern):
+def sequence_index(sequences):
+    def intern(dna):
+        if not dna:
+            return None
+        sid = "S" + hashlib.sha256(dna.encode()).hexdigest()
+        sequences[sid] = dna
+        return sid
+    return intern
+
+
+def sample_paths(job):
+    sample, (assembly, gff, circles), members, data = job
+    paths, unplaced, sequences = [], [], {}
+    intern = sequence_index(sequences)
+    genome, annotations = load_sample(sample, assembly, gff, circles)
+    by_token = defaultdict(list)
+    for contig, dna in genome.items():
+        genes = annotations[contig]
+        path = dict(sample=sample, contig=contig, length=len(dna), circular=contig in circles,
+                    occurrences=genes, steps=[], unplaced=[])
+        paths.append(path)
+        for i, g in enumerate(genes):
+            g.update(id=identifier("O", sample, contig, i), ordinal=i + 1,
+                     family=None, locus=None, allele=None, candidates=[])
+            span = dna[g["start"] - 1:g["end"]]
+            if g["kind"] == "CDS":
+                annotate(g, contig, span, members, data, intern)
+                for token in g["tokens"]:
+                    by_token[token].append(g)
+            else:
+                g["sequence"] = intern(span)
+        for i, left in enumerate(genes):
+            wrap = i + 1 == len(genes)
+            if wrap and not path["circular"]:
+                break
+            right = genes[(i + 1) % len(genes)]
+            stop = right["start"] - 1
+            gap = stop + (len(dna) if wrap else 0) - left["end"]
+            seq = dna[left["end"]:] + dna[:stop] if wrap else dna[left["end"]:stop]
+            path["steps"].append(dict(left=left["id"], right=right["id"], origin=wrap,
+                                      gap=gap, sequence=intern(seq), edge=None, interval=None))
+    for matches in by_token.values():
+        if len(matches) > 1:
+            for g in matches:
+                g["family"] = None
+                g["flags"].append("nonunique_membership")
+    for token in sorted(members.keys() - by_token.keys()):
+        matches = [row for s in SUFFIXES if token.endswith(s)
+                   for row in data.get(token.removesuffix(s), [])]
+        contigs = {r["contig"] for r in matches}
+        affected = contigs if contigs and contigs <= genome.keys() else set(genome)
+        unplaced.append(dict(sample=sample, token=token, families=sorted(members[token]),
+                             reason="refound_unplaced" if "refound" in token else "no_gff_match",
+                             evidence=[dict(contig=r["contig"], annotation=r["annotation"],
+                                            cluster=r["cluster"], sequence=intern(r["dna"]))
+                                       for r in matches]))
+        for path in paths:
+            if path["contig"] in affected:
+                path["unplaced"].append(token)
+    return paths, unplaced, sequences
+
+
+def read_paths(samples, folder, sequences, threads):
     members, data = panaroo(folder, samples)
     paths, unplaced = [], []
-    for sample, (assembly, gff, circles) in samples.items():
-        genome, annotations = load_sample(sample, assembly, gff, circles)
-        by_token = defaultdict(list)
-        start = len(paths)
-        for contig, dna in genome.items():
-            genes = annotations[contig]
-            path = dict(sample=sample, contig=contig, length=len(dna), circular=contig in circles,
-                        occurrences=genes, steps=[], unplaced=[])
-            paths.append(path)
-            for i, g in enumerate(genes):
-                g.update(id=identifier("O", sample, contig, i), ordinal=i + 1,
-                         family=None, locus=None, allele=None, candidates=[])
-                span = dna[g["start"] - 1:g["end"]]
-                if g["kind"] == "CDS":
-                    annotate(g, contig, span, members[sample], data[sample], intern)
-                    for token in g["tokens"]:
-                        by_token[token].append(g)
-                else:
-                    g["sequence"] = intern(span)
-            for i, left in enumerate(genes):
-                wrap = i + 1 == len(genes)
-                if wrap and not path["circular"]:
-                    break
-                right = genes[(i + 1) % len(genes)]
-                stop = right["start"] - 1
-                gap = stop + (len(dna) if wrap else 0) - left["end"]
-                seq = dna[left["end"]:] + dna[:stop] if wrap else dna[left["end"]:stop]
-                path["steps"].append(dict(left=left["id"], right=right["id"], origin=wrap,
-                                          gap=gap, sequence=intern(seq), edge=None, interval=None))
-        for matches in by_token.values():
-            if len(matches) > 1:
-                for g in matches:
-                    g["family"] = None
-                    g["flags"].append("nonunique_membership")
-        for token in sorted(members[sample].keys() - by_token.keys()):
-            matches = [row for s in SUFFIXES if token.endswith(s)
-                       for row in data[sample].get(token.removesuffix(s), [])]
-            contigs = {r["contig"] for r in matches}
-            affected = contigs if contigs and contigs <= genome.keys() else set(genome)
-            unplaced.append(dict(sample=sample, token=token, families=sorted(members[sample][token]),
-                                 reason="refound_unplaced" if "refound" in token else "no_gff_match",
-                                 evidence=[dict(contig=r["contig"], annotation=r["annotation"],
-                                                cluster=r["cluster"], sequence=intern(r["dna"]))
-                                           for r in matches]))
-            for path in paths[start:]:
-                if path["contig"] in affected:
-                    path["unplaced"].append(token)
+    # Release each sample's Panaroo index as it enters the bounded queue.
+    jobs = ((name, sources, members.pop(name), data.pop(name)) for name, sources in samples.items())
+    for part, missing, dna in ordered_jobs(sample_paths, jobs, threads, len(samples)):
+        paths.extend(part)
+        unplaced.extend(missing)
+        sequences.update(dna)
     return paths, unplaced
 
 
@@ -285,17 +307,10 @@ def mask_carriers(paths, unplaced, loci):
         locus["masked_carriers"] = sorted(locus["copies"].keys() - ok)
 
 
-def build(samples, folder, positions=None, anchors=None):
+def build(samples, folder, positions=None, anchors=None, threads=1):
     sequences = {}
-
-    def intern(dna):
-        if not dna:
-            return None
-        sid = "S" + hashlib.sha256(dna.encode()).hexdigest()
-        sequences[sid] = dna
-        return sid
-
-    paths, unplaced = read_paths(samples, folder, intern)
+    intern = sequence_index(sequences)
+    paths, unplaced = read_paths(samples, folder, sequences, threads)
     allowed = None
     if anchors is not None:
         allowed = {s.strip() for s in anchors.read_text(encoding="utf-8-sig").splitlines() if s.strip()}

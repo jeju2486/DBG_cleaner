@@ -11,7 +11,8 @@ import sys
 import tempfile
 
 from .__main__ import run
-from .inputs import has_embedded_fasta, load_sample, manifest, reader
+from .inputs import check_sample, has_embedded_fasta, manifest, reader
+from .parallel import add_threads, ordered_jobs
 from .preview import render
 from .synthetic import generate, RELOCATIONS
 
@@ -40,7 +41,8 @@ def unique(files, sample, kind):
     return hits[0]
 
 
-def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positions, output):
+def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positions, output,
+            threads=1, validate=False):
     """Check inputs and optionally save a manifest inferred from exact sample IDs."""
     family_table = Path(pan) / "gene_presence_absence.csv"
     require(family_table)
@@ -91,13 +93,9 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
         require(gff)
     print("Samples:", len(samples), "Panaroo:", pan, "Unitigs:", units)
     print("Using embedded GFF FASTA:", sum(a == g for a, g, _ in samples.values()), flush=True)
-    if not output:
-        errors = []
-        for name, sources in samples.items():
-            try:
-                load_sample(name, *sources)
-            except (ValueError, OSError) as exc:
-                errors.append(f"{name}: {exc}")
+    if not output or validate:
+        print("Checking coordinates with up to", min(len(samples), threads), "workers", flush=True)
+        errors = list(filter(None, ordered_jobs(check_sample, samples.items(), threads, len(samples))))
         if errors:
             raise ValueError(f"{len(errors)} samples failed input checks.\n" + "\n".join(errors[:5]))
     if output and not supplied:
@@ -118,7 +116,7 @@ def execute(args):
     demo = species == "demo"
     root = option("ROOT") or Path.cwd()
     out = None
-    if args.stage == "run" or demo:
+    if args.stage in ("run", "all") or demo:
         out = option("OUT")
         if out is None:
             parent = root / "dbg_cleaner_output" / species
@@ -149,18 +147,23 @@ def execute(args):
 
     generated = out / "manifest.tsv" if out else None
     prepare(pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
-            supplied, anchors, positions, generated)
+            supplied, anchors, positions, generated, args.threads, validate=args.stage == "all")
     if not out:
         print("Input paths, sample headings, contig IDs and coordinates checked. No graph built.")
         return
 
     graph = out / "graph"
-    summary = run(supplied or generated, pan, graph, units, positions, anchors)
+    overview = out / "overview.html" if args.stage == "all" else None
+    print(f"Building graph with up to {args.threads} sample workers", flush=True)
+    summary = run(supplied or generated, pan, graph, units, positions, anchors,
+                  threads=args.threads, overview=overview)
     report = json.dumps(summary, indent=2)
     print(report)
     print("Summary:", graph / "summary.json")
     (out / "run.log").write_text(report + "\n", encoding="utf8")
-    if demo or os.getenv("PREVIEW") == "1":
+    if overview:
+        print("Preview:", overview)
+    elif demo or os.getenv("PREVIEW") == "1":
         render(graph, out / "overview.html")
         print("Preview:", out / "overview.html")
 
@@ -172,8 +175,9 @@ def main():
                "MANIFEST, UNITIGS, ANCHORS, POSITIONS or OUT in the environment. "
                "Use PREVIEW=1 for small datasets.")
     parser.add_argument("species", help="Dataset name or demo for the bundled example")
-    parser.add_argument("stage", nargs="?", choices=("check", "run"), default="check",
-                        help="Default is check. The demo always builds a graph and preview.")
+    parser.add_argument("stage", nargs="?", choices=("check", "run", "all"), default="check",
+                        help="check inputs (default), run the builder, or all for checks, build and preview")
+    add_threads(parser)
     markers = parser.add_mutually_exclusive_group()
     markers.add_argument("--with-unitigs", action="store_true",
                          help="Map markers using UNITIGS or the default dataset catalogue")

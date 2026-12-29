@@ -9,6 +9,7 @@ from time import perf_counter
 from .graph import build
 from .inputs import manifest
 from .markers import catalogue, map_units
+from .parallel import add_threads
 
 
 def tsv(stream, header):
@@ -75,13 +76,14 @@ def matrices(out, graph, marker_calls, ambiguous):
     write("intervals", intervals, intervals.__getitem__)
 
 
-def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None):
+def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None, threads=1,
+        overview=None):
     start = perf_counter()
     if out.exists():
         raise FileExistsError(f"Choose a fresh output directory: {out}")
     samples = manifest(manifest_path)
     units = catalogue(unitigs)
-    graph = build(samples, panaroo, positions, anchors)
+    graph = build(samples, panaroo, positions, anchors, threads)
     out.mkdir(parents=True)
     with (out / "hits.tsv").open("x", encoding="utf8", newline="") as stream:
         emit = tsv(stream, ["sample", "contig", "start", "end", "origin", "unitig",
@@ -98,6 +100,7 @@ def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None)
                                     for p in graph["paths"] for g in p["occurrences"])
     summary["supported_steps"] = sum(len(e["support"]) for e in graph["edges"].values())
     summary["matcher"] = graph["matcher"]
+    summary["sample_workers"] = min(threads, len(samples))
     audit = graph["anchoring"]
     summary["initial_anchors"] = len(audit["initial"])
     summary["retained_anchors"] = len(audit["retained"])
@@ -105,6 +108,10 @@ def run(manifest_path, panaroo, out, unitigs=None, positions=None, anchors=None)
     summary["junction_traversals"] = len(audit["junctions"])
     summary["build_seconds"] = round(perf_counter() - start, 6)
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+    if overview:
+        from .preview import render_cohort
+        print("Writing cohort preview:", overview, flush=True)
+        render_cohort(graph, overview)
     return summary
 
 
@@ -117,6 +124,7 @@ def main():
     parser.add_argument("--unitigs", type=Path, help="ID and sequence, optionally gzipped")
     parser.add_argument("--positions", type=Path, help="Reviewed sample/feature/position TSV")
     parser.add_argument("--anchors", type=Path, help="Optional initial core family names, one per line")
+    add_threads(parser)
     try:
         print(json.dumps(run(**vars(parser.parse_args())), indent=2))
     except (ValueError, OSError, csv.Error) as error:

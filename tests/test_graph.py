@@ -34,6 +34,28 @@ class Synthetic(unittest.TestCase):
         with (self.out / (name + ".tsv")).open(encoding="utf8", newline="") as stream:
             return list(csv.DictReader(stream, delimiter="\t"))
 
+    def test_parallel_matches_serial_and_writes_cohort_preview(self):
+        self.build()
+        other = self.root / "parallel"
+        html = self.root / "overview.html"
+        summary = run(self.data / "manifest.tsv", self.pan, other, self.data / "graph.unitigs",
+                      threads=2, overview=html)
+        self.assertEqual(summary["sample_workers"], 2)
+        for path in self.out.iterdir():
+            if path.name != "summary.json":
+                self.assertEqual(path.read_bytes(), (other / path.name).read_bytes(), path.name)
+        self.assertIn("overview_data", html.read_text(encoding="utf8"))
+        data = self.root / "overview_data"
+        self.assertEqual(len(list(data.glob("s*.js"))), summary["samples"])
+        self.assertEqual(len(list(data.glob("l*.js"))), summary["loci"])
+
+    def test_parallel_check_reports_invalid_samples(self):
+        for sample in ("insert", "bypass"):
+            (self.data / (sample + ".fa")).write_text(">wrong\nACGT\n")
+        with self.assertRaisesRegex(ValueError, "2 samples failed"):
+            prepare(self.pan, None, None, None, None, self.data / "manifest.tsv",
+                    None, None, None, threads=2)
+
     def matrix(self, name):
         result = {}
         for row in self.rows(name):

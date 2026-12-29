@@ -25,9 +25,24 @@ The demo prints the output directory containing `overview.html` and
 parent directory containing the input folders and run the following.
 
 ```sh
-dbg-cleaner-run saureus check
-dbg-cleaner-run saureus run
+THREADS=24 dbg-cleaner-run saureus all
 ```
+
+The `all` stage checks every assembly and annotation, builds the graph and
+matrices, then writes an offline cohort preview. It stops on input errors.
+Keep `overview.html` and `overview_data/` together. The browser loads one
+sample's paths and one locus's details at a time. For more than 32 loci
+the ring summarises allele diversity and shows the selected locus's edges.
+The data files contain sample identifiers and DNA. Open only trusted previews.
+
+Use `check` for input validation alone or `run` to build without a separate
+validation pass or cohort preview. Both the dataset runner and the lower-level
+builder accept `--threads 24`, which overrides `THREADS` (default 1).
+This sets the maximum number of worker processes for per-sample validation
+and path reconstruction. It is capped by the number of samples. Each worker
+processes a single sample at a time. The parent merges results in manifest
+order. Panaroo indexing, cohort-wide assignment, optional marker mapping and
+output generation remain serial. The graph still needs to fit in memory.
 
 The runner uses the current directory or `ROOT`. It looks for Panaroo
 tables under `panaroo_saureus_output/saureus`, annotations under
@@ -271,7 +286,7 @@ entire sample. Supply matching annotations before interpreting edge counts.
 CDSs crossing the origin as multiple rows are unresolved. Coordinates outside
 the FASTA record are rejected. An unannotated gap in a scaffold cannot always
 be distinguished from ambiguous sequence. The graph remains in memory,
-matrices are dense on disk and the optional viewer targets small examples.
+matrices are dense on disk and the single-file viewer targets small examples.
 The marker matcher streams hits but rereads each assembly. The optional
 accelerated path has not been benchmarked.
 
