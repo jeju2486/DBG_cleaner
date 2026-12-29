@@ -32,10 +32,14 @@ dbg-cleaner-run saureus run
 The runner uses the current directory or `ROOT`. It looks for Panaroo
 tables under `panaroo_saureus_output/saureus`, annotations under
 `panaroo_saureus_output/bakta` or `panaroo_saureus_output/panaroo_gff`,
-and a matching Bakta FNA or FASTA under `assemblies/saureus`. Set
+and DNA embedded after `##FASTA` in each GFF. If absent, it tries a
+matching Bakta FNA and then FASTA under `assemblies/saureus`. Set
 `PANAROO`, `GFF_DIR` and `ASSEMBLIES` to override these paths. Set
 `MANIFEST` for explicit sample mapping or circular contigs. Automatic
-matching uses exact filename stems and assumes open contigs.
+matching uses exact filename stems and assumes open contigs. Explicit
+`ASSEMBLIES` or `MANIFEST` overrides automatic sequence selection.
+Use the same GFF path in both assembly and gff columns for embedded DNA.
+The check stage validates contig IDs and coordinate bounds across samples.
 
 Unitig mapping is off by default. Existing `--no-unitigs` commands still work.
 Add `--with-unitigs` to check or run with the catalogue specified by
@@ -92,7 +96,8 @@ Use the fallback only for small catalogues.
   Panaroo QC suffixes are recorded. A conflicting join remains unresolved.
   Supply all CDS annotations, including those Panaroo did not cluster.
   Explicit GFF3 `gap` and `assembly_gap` features interrupt the path.
-  The reader stops at embedded FASTA and uses the manifest assembly.
+  The reader uses the manifest assembly, including embedded GFF FASTA
+  when the two paths match.
 * **Optional unitigs** use two whitespace-separated fields per line, original
   ID and ACGT sequence. Cuttlefish `.unitigs` and KOVAR reconstruction
   `unitigs.tsv.gz` with a `unitig sequence` header are supported. A discovery

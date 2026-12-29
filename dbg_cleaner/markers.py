@@ -83,7 +83,8 @@ def map_units(graph, samples, units, emit):
     for path in graph["paths"]:
         sample, contig, n = path["sample"], path["contig"], path["length"]
         if current != sample:
-            genome = fasta(samples[sample][0])
+            assembly, gff, _ = samples[sample]
+            genome = fasta(assembly, embedded=assembly == gff)
             current = sample
         text = genome[contig]
         if path["circular"]:

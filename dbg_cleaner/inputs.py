@@ -44,9 +44,16 @@ def manifest(path):
     return samples
 
 
-def fasta(path):
+def has_embedded_fasta(path):
+    with reader(path) as stream:
+        return any(line.strip() == "##FASTA" for line in stream)
+
+
+def fasta(path, *, embedded=False):
     records = {}
     with reader(path) as stream:
+        if embedded and not any(line.strip() == "##FASTA" for line in stream):
+            raise ValueError(f"{path}: no embedded ##FASTA section")
         for line in stream:
             line = line.strip()
             if not line:
@@ -91,7 +98,14 @@ def panaroo(folder, samples):
     return members, data
 
 
-def features(path, genome):
+def load_sample(sample, assembly, gff, circles):
+    genome = fasta(assembly, embedded=assembly == gff)
+    if circles - genome.keys():
+        raise ValueError(f"{sample}: unknown circular contigs {circles - genome.keys()}")
+    return genome, features(gff, genome, assembly)
+
+
+def features(path, genome, assembly):
     result = defaultdict(list)
     counts = Counter()
     with reader(path) as stream:
@@ -107,8 +121,13 @@ def features(path, genome):
             if kind not in {"CDS", "gap", "assembly_gap"}:
                 continue
             start, end = int(start), int(end)
-            if contig not in genome or not 1 <= start <= end <= len(genome[contig]):
-                raise ValueError(f"{path}:{line_no}: contig or coordinates disagree with FASTA")
+            if contig not in genome:
+                examples = list(genome)[:3]
+                raise ValueError(f"{path}:{line_no}: contig {contig!r} missing in {assembly}. "
+                                 f"First FASTA IDs: {examples}")
+            if not 1 <= start <= end <= len(genome[contig]):
+                raise ValueError(f"{path}:{line_no}: {contig!r} interval {start}..{end} "
+                                 f"outside 1..{len(genome[contig])} in {assembly}")
             attrs = dict(field.split("=", 1) for field in raw.split(";") if "=" in field)
             key = unquote(attrs.get("ID", ""))
             flags = []

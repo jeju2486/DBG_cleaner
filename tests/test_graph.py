@@ -9,6 +9,8 @@ from pathlib import Path
 
 from dbg_cleaner.__main__ import run
 from dbg_cleaner.graph import assign
+from dbg_cleaner.runner import prepare
+from dbg_cleaner.inputs import manifest
 from dbg_cleaner.synthetic import generate, RELOCATIONS
 
 
@@ -95,6 +97,29 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(actual, Counter(expected.keys()))
         self.assertEqual((len(actual), len(self.graph["edges"])), (37, 10))
         self.assertEqual(len(self.paths["unknown", "ctg2"]["occurrences"][0]["candidates"]), 2)
+
+    def test_embedded_assembly_and_explicit_override(self):
+        gff = self.data / "insert.gff"
+        dna = self.data / "insert.fa"
+        with gff.open("a") as stream:
+            stream.write("##FASTA\n" + dna.read_text())
+        dna.write_text(">different_name\nACGT\n")
+        args = (self.data, None, None, None)
+        def prepare_inputs(override=None, output=None):
+            prepare(self.pan, None, self.data, override, *args, output)
+
+        prepare_inputs()
+        with self.assertRaisesRegex(ValueError, "contig 'ctg1' missing.*different_name"):
+            prepare_inputs(self.data)
+        dna.write_text(">ctg1\nACGT\n")
+        with self.assertRaisesRegex(ValueError, "outside 1..4"):
+            prepare_inputs(self.data)
+        auto = self.root / "auto.tsv"
+        prepare_inputs(output=auto)
+        self.assertEqual(manifest(auto)["insert"][:2], (gff, gff))
+        summary = run(auto, self.pan, self.out, self.data / "graph.unitigs")
+        self.assertTrue(summary["markers"])
+        self.assertTrue(any(h["sample"] == "insert" for h in self.rows("hits")))
 
     def test_conditional_inputs(self):
         self.build()

@@ -3,7 +3,7 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 
-from .inputs import DNA, SUFFIXES, annotate, fasta, features, panaroo, rc, table
+from .inputs import DNA, SUFFIXES, annotate, load_sample, panaroo, rc, table
 from .anchors import refine, resolved_sites
 
 
@@ -16,10 +16,7 @@ def read_paths(samples, folder, intern):
     members, data = panaroo(folder, samples)
     paths, unplaced = [], []
     for sample, (assembly, gff, circles) in samples.items():
-        genome = fasta(assembly)
-        if circles - genome.keys():
-            raise ValueError(f"{sample}: unknown circular contigs {circles - genome.keys()}")
-        annotations = features(gff, genome)
+        genome, annotations = load_sample(sample, assembly, gff, circles)
         by_token = defaultdict(list)
         start = len(paths)
         for contig, dna in genome.items():

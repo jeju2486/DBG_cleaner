@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 from .__main__ import run
-from .inputs import manifest, reader
+from .inputs import has_embedded_fasta, load_sample, manifest, reader
 from .preview import render
 from .synthetic import generate, RELOCATIONS
 
@@ -65,17 +65,19 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
         if header[1:3] != ["Non-unique Gene name", "Annotation"] or len(header) < 4:
             raise ValueError("Cannot infer sample columns. Set MANIFEST to a sample/assembly/gff TSV.")
         print("GFF directory:", gff_dir)
-        print("Assembly directory:", assemblies or fallback)
+        print("Assembly directory override:" if assemblies else "Assembly fallback:", assemblies or fallback)
         gffs = index(Path(gff_dir), (".gff3", ".gff"))
         fastas = None
         samples = {}
         for sample in header[3:]:
             gff = unique(gffs, sample, "GFF")
-            # Prefer a matched Bakta FASTA. Fall back to the assembly collection.
+            # Embedded DNA uses the annotation's own contig IDs and coordinate system.
             stem = Path(gff.name.removesuffix(".gz")).stem
             local = [gff.with_name(stem + ext) for ext in (".fna", ".fna.gz")]
             local = [p for p in local if p.is_file()]
-            if not assemblies and len(local) == 1:
+            if not assemblies and has_embedded_fasta(gff):
+                assembly = gff
+            elif not assemblies and len(local) == 1:
                 assembly = local[0]
             else:
                 if fastas is None:
@@ -88,6 +90,16 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
         require(assembly)
         require(gff)
     print("Samples:", len(samples), "Panaroo:", pan, "Unitigs:", units)
+    print("Using embedded GFF FASTA:", sum(a == g for a, g, _ in samples.values()), flush=True)
+    if not output:
+        errors = []
+        for name, sources in samples.items():
+            try:
+                load_sample(name, *sources)
+            except (ValueError, OSError) as exc:
+                errors.append(f"{name}: {exc}")
+        if errors:
+            raise ValueError(f"{len(errors)} samples failed input checks.\n" + "\n".join(errors[:5]))
     if output and not supplied:
         with Path(output).open("x", encoding="utf8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
@@ -139,7 +151,7 @@ def execute(args):
     prepare(pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
             supplied, anchors, positions, generated)
     if not out:
-        print("Input paths and sample headings checked. No graph built.")
+        print("Input paths, sample headings, contig IDs and coordinates checked. No graph built.")
         return
 
     graph = out / "graph"
