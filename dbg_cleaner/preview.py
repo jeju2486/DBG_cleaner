@@ -21,7 +21,7 @@ def render(dataset, output):
 
 
 def render_cohort(graph, output, analysis_root=None):
-    """Write a compact offline index and load paths and allele details on demand."""
+    """Write a compact offline index and load allele details on demand."""
     folder = output.with_name(output.stem + "_data")
     folder.mkdir()
 
@@ -39,9 +39,7 @@ def render_cohort(graph, output, analysis_root=None):
         markers[marker["locus"]].append(marker)
     for i, (sample, paths) in enumerate(groupby(graph["paths"], lambda p: p["sample"])):
         assert graph["samples"][i] == sample
-        rows, gaps = [], {}
         for p in paths:
-            genes = []
             for g in p["occurrences"]:
                 key = g["locus"]
                 if key:
@@ -50,14 +48,6 @@ def render_cohort(graph, output, analysis_root=None):
                         carriers[key][g["allele"]].add(i)
                 elif g["kind"] == "CDS":
                     unresolved += 1
-                genes.append({k: g[k] for k in ("feature", "start", "end", "strand", "flags",
-                                               "locus", "family", "allele", "kind")})
-            for step in p["steps"]:
-                if step["sequence"]:
-                    gaps[step["sequence"]] = graph["sequences"][step["sequence"]]
-            rows.append(dict(sample=sample, contig=p["contig"], circular=p["circular"],
-                             occurrences=genes, steps=p["steps"]))
-        part(f"s{i}", dict(paths=rows, sequences=gaps))
 
     loci = {}
     sites = defaultdict(list)
@@ -78,6 +68,7 @@ def render_cohort(graph, output, analysis_root=None):
             loci[key]["counts"] = [len(ids) for ids in alleles.values()]
         variants = sites.pop(key, [])
         loci[key]["patterns"] = len({s[4] for s in variants if s[4]})
+        loci[key]["retained"] = sum(bool(s[4]) for s in variants)
         alignment = None
         if variants:
             alignment = json.loads((analysis_root / "alignments" / (key + ".json")).read_bytes())

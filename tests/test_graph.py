@@ -46,7 +46,8 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), (other / path.name).read_bytes(), path.name)
         self.assertIn("overview_data", html.read_text(encoding="utf8"))
         data = self.root / "overview_data"
-        self.assertEqual(len(list(data.glob("s*.js"))), summary["samples"])
+        self.assertFalse(list(data.glob("s*.js")))
+        self.assertNotIn("Contig paths", html.read_text(encoding="utf8"))
         self.assertEqual(len(list(data.glob("l*.js"))), summary["loci"])
 
     def test_parallel_check_reports_invalid_samples(self):

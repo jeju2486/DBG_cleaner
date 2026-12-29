@@ -138,9 +138,9 @@ Add a separate analysis directory for each configuration.
 | sensitivity.tsv | Sites, patterns and complete profiles across MAF thresholds |
 
 Use the circular overview for carriage and within-locus diversity. Let users
-switch between exact allele counts and retained pattern counts. In the
-regional view, trace a pattern to its alignment positions, original alleles
-and observed sample paths. Pattern counts may overlap across carriers.
+switch between exact allele counts and retained pattern counts. Use the locus panel to
+inspect neighbours, alignment positions and original alleles. The graph
+retains sample paths separately. Pattern counts may overlap across carriers.
 
 ## 6. Validation and development order
 

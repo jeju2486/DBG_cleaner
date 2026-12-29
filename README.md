@@ -30,8 +30,10 @@ THREADS=24 dbg-cleaner-run saureus all
 
 The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
-Keep `overview.html` and `overview_data/` together. The browser loads one
-sample's paths and one locus's details at a time. For more than 32 loci
+The HTML alone shows gene neighbourhoods and a summary for each locus.
+Keep the overview_data/ folder beside it to load sequences and site details.
+Core means detected in every sample. Accessory covers the remaining assigned
+loci, including those with potentially missed detections. For more than 32 loci
 the ring summarises diversity and shows the selected locus's edges.
 Switch between retained patterns and original alleles. Select a locus and
 click a site to highlight the aligned bases. Show excluded sites to inspect
@@ -89,6 +91,15 @@ two minor calls among five carriers and produce one retained pattern.
 The thresholds are starting values. Reduction relative to unitigs and
 recovery of haplotype-specific signals remain untested.
 
+From a checkout, compare feature counts with an existing KOVAR calculation.
+This reads the original analysis and reports both within-locus patterns and
+globally distinct call vectors with their masks. Check cohort identity and
+thresholds separately. The two methods cover different kinds of variation.
+
+```sh
+python scripts/compare_kovar.py RUN /path/to/calculation_summary.json
+```
+
 The runner uses the current directory or `ROOT`. It looks for Panaroo
 tables under `panaroo_saureus_output/saureus`, annotations under
 `panaroo_saureus_output/bakta` or `panaroo_saureus_output/panaroo_gff`,
@@ -127,10 +138,8 @@ python -m unittest discover -s tests -v
 ```
 
 Open `runs/result/overview.html` locally. Select a locus to inspect its
-sequences and unitig links. Use the region selector to limit each row to
-two or five neighbours on each side, clipped at the displayed contig ends.
-The full view also shows paths without the selected locus. Hover over gaps
-for sequence evidence. A closing link requires a declared circular contig.
+sequences and unitig links. Click a neighbour to inspect its locus.
+Full contig paths and intergenic evidence remain in graph.json.
 The HTML embeds sample identifiers and sequences. Treat it as sensitive
 whenever the inputs are sensitive.
 

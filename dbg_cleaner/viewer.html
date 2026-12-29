@@ -14,14 +14,11 @@ g{cursor:pointer}g:focus circle,g:hover circle{stroke:#17343a;stroke-width:3}
 .side{margin:17px 0;border-top:1px solid #e1eae7;padding-top:15px}
 .bar{background:#e8f0ee;border-radius:4px;overflow:hidden;margin:6px 0}.fill{background:#137d74;height:8px}
 code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{cursor:pointer}.chip{display:inline-block;margin:6px 6px 0 0;background:#ebf2f0;padding:3px 8px;border-radius:5px}
-.scroll{overflow-x:auto;margin-top:12px}.track{display:flex;align-items:center;min-width:max-content;border-top:1px solid #edf2ef;padding:11px 0}
-.label{width:150px;overflow-wrap:anywhere;position:sticky;left:0;background:white;z-index:1;padding-right:10px}
-.gene{background:#e1f1ee;border:0;border-radius:5px;font-size:14px;font-weight:650;min-width:61px;padding:6px;color:#0a645e}
-.gene.part{color:#8a4c1a;background:#faead5}.gene.selected{background:#664ba3;color:white}
-.gene:disabled{background:#f1f3f3;color:#59666c;border:1px dashed #849598;cursor:default}
-.gene:hover:enabled{outline:2px solid #749994}.gap{color:#57747a;font:12px monospace;text-align:center;min-width:45px;border-bottom:1px solid #88aaa9;padding:0 4px}
-.block{color:#973c15;min-width:45px;text-align:center}.origin{padding:0 10px;color:#3e6566}
-@media(max-width:800px){.top{grid-template-columns:1fr}main{padding:16px}section{padding:15px}.label{width:100px}}
+#totals{color:#49686c;font-size:14px;text-align:right}
+#issues{margin-top:12px}#overview{margin:6px 0;color:#49686c}#overview b{color:#137d74}
+#plot{cursor:pointer}.chip{border:0}.chip:hover{background:#ded5fa}
+#info{overflow-wrap:anywhere}.numbers{flex-wrap:wrap}
+@media(max-width:800px){.top{grid-template-columns:1fr}main{padding:16px}section{padding:15px}}
 #choice{max-width:215px}.numbers{display:flex;gap:25px;margin:16px 0}.numbers b{display:block;font-size:24px;color:#137d74}
 #columns{max-height:155px;overflow:auto;margin:10px 0}#columns button{display:block;width:100%;text-align:left;background:#f1f6f5;border:0;border-left:4px solid transparent;padding:6px;margin-bottom:3px;font-size:13px}
 #columns button.active{border-color:#664ba3;background:#eee9fb}
@@ -30,16 +27,14 @@ code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{curso
 </style>
 <main>
 <header><div><div class="caps">DBG cleaner &nbsp; / &nbsp; Graph inspection</div><h1>Gene carriage and alleles</h1></div><span id="totals"></span></header>
+<p id="overview"></p>
 <div class="top">
-<section><div class="row"><h2>Observed adjacencies</h2><select id="mode" aria-label="Spokes" hidden><option value="patterns">Retained patterns</option><option value="alleles">Original alleles</option></select></div><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
-<p class="note"><b style="color:#137d74">● All samples</b> &nbsp; <b style="color:#ab601d">● Some samples</b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
+<section><div class="row"><h2>Gene neighbourhoods</h2><select id="mode" aria-label="Spokes" hidden><option value="patterns">Retained patterns</option><option value="alleles">Original alleles</option></select></div><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
+<p class="note"><b style="color:#137d74">● Core <span id="core"></span></b> &nbsp; <b style="color:#ab601d">● Accessory <span id="accessory"></span></b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
 <p class="note" id="legend">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
 <section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><div id="info"></div></section>
 </div>
-<section><div class="row"><h2>Contig paths</h2><label>Region &nbsp;<select id="window"><option value="all">All occurrences</option><option value="2">Selected ± 2</option><option value="5">Selected ± 5</option></select></label></div>
-<p class="note">Arrows show strand. Numbers give gaps in bp. Negative values indicate overlap. ‖ marks an unverified join. Hover for evidence.</p>
-<select id="sample" aria-label="Sample" hidden></select>
-<div class="scroll" id="paths"></div><p class="note" id="issues"></p></section>
+<p class="note" id="issues"></p>
 </main>
 <script>
 const graph=/*GRAPH_DATA*/;
@@ -63,7 +58,21 @@ for(const p of graph.paths)for(const g of p.occurrences){
   if(!s.alleles.has(g.allele))s.alleles.set(g.allele,new Set());
   s.alleles.get(g.allele).add(p.sample);
 }
-el('totals').textContent=n+' samples   ·   '+order.length+' loci   ·   '+Object.keys(graph.edges).length+' edges';
+const fmt=x=>x.toLocaleString('en-US');
+const core=order.filter(k=>stats[k].count===n).length;
+el('totals').textContent=fmt(n)+' samples · '+fmt(order.length)+' loci · '+fmt(Object.keys(graph.edges).length)+' edges';
+el('core').textContent=fmt(core);
+el('accessory').textContent=fmt(order.length-core);
+const loci=Object.values(graph.loci);
+const total=field=>fmt(loci.reduce((sum,l)=>sum+l[field],0));
+if(graph.maf!=null){
+  const retained=loci.every(l=>l.retained!=null)?total('retained'):graph.retainedSites;
+  el('overview').innerHTML='<b>'+total('diversity')+'</b> original alleles'+
+    (retained!=null?' · <b>'+fmt(retained)+'</b> retained sites':'')+
+    ' · <b>'+total('patterns')+'</b> patterns across '+fmt(loci.filter(l=>l.patterns>0).length)+' loci at MAF ≥ '+fmt(100*graph.maf)+'%';
+}
+el('issues').textContent='Core requires detection in every sample. Accessory includes all other assigned loci. '+
+  fmt(graph.unresolved??genes.filter(g=>!g.locus&&g.kind==='CDS').length)+' unresolved CDS · '+fmt(graph.unplacedCount??graph.unplaced.length)+' unplaced Panaroo records.';
 const angle=i=>i*2*Math.PI/order.length;
 const point=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
 function ring(active){
@@ -71,7 +80,7 @@ function ring(active){
   const label=filtered?'retained patterns':'original alleles';
   el('legend').textContent='Spokes show '+label+' by isolate count. Lines show observed neighbours. The circle is a layout.';
   if(order.length>32){
-    el('legend').textContent='Spoke length shows the number of '+label+' on a log scale. Curves show observed edges at the selected locus.';
+    el('legend').textContent='Spoke length shows the number of '+label+' on a log scale. Select a spoke to see its neighbours. Ring order is for display only.';
     const points={}, strokes=['',''], diversity=k=>filtered?graph.loci[k].patterns:(graph.loci[k].diversity??stats[k].alleles.size);
     const max=order.reduce((m,k)=>Math.max(m,diversity(k)),1);
     order.forEach((k,i)=>{
@@ -146,14 +155,29 @@ function showSites(detail){
 function inspect(key,detail){
   if(!key){el('info').textContent='No resolved positions';return}
   const s=stats[key], locus=graph.loci[key];
-  if(paged){
-    locus.masked_carriers=detail.masked;
-    s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
+  const masked=paged?locus.masked:locus.masked_carriers.length;
+  const neighbours=[];
+  for(const e of Object.values(graph.edges)){
+    const [a,b]=e.ends.map(x=>x[0]);
+    if(a===key||b===key)neighbours.push([a===key?b:a,e.n_samples]);
   }
-  let html='<div class="side"><h2 title="'+key+'">'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note" title="'+esc(locus.masked_carriers.join(', '))+'">'+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-locus.masked_carriers.length)+' callable carriers</p></div>';
+  let html='<div class="side"><h2 title="'+esc(key)+'">'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note">'+
+    (s.count===n?'Core':'Accessory')+' · '+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-masked)+' callable carriers</p></div>';
   if(graph.maf!=null){
-    html+='<div class="numbers"><div><b>'+locus.diversity+'</b>Alleles</div><div><b>'+detail.variants.length+'</b>Variable sites</div><div><b>'+locus.patterns+'</b>Patterns</div></div>'+
-      '<div class="row"><h3>MAF ≥ '+(100*graph.maf).toFixed(2)+'%</h3><label><input type="checkbox" id="excluded"> Show excluded</label></div>'+
+    const retained=locus.retained??detail?.variants.filter(v=>v[4]).length;
+    html+='<div class="numbers"><div><b>'+locus.diversity+'</b>Original alleles</div>'+
+      (retained!=null?'<div><b>'+retained+'</b>Retained sites</div>':'')+
+      '<div><b>'+locus.patterns+'</b>Patterns</div></div>';
+  }
+  html+='<h3>Neighbours by sample count</h3>'+(neighbours.length?neighbours.sort((a,b)=>b[1]-a[1]).map(([k,count])=>
+    '<button class="chip" data-key="'+esc(k)+'">'+esc(names[k])+' · '+count+'</button>').join(''):'<p class="note">No verified neighbours</p>');
+  if(paged&&!detail){
+    el('info').innerHTML=html+'<p class="note" id="status">Loading sequence details…</p>';
+    return;
+  }
+  if(paged)s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
+  if(graph.maf!=null){
+    html+='<div class="row side"><h3>'+detail.variants.length+' variable sites</h3><label><input type="checkbox" id="excluded"> Show excluded</label></div>'+
       '<div id="columns"></div><div id="bases"></div>';
   }
   html+='<details><summary>Full sequence alleles</summary>';
@@ -168,58 +192,24 @@ function inspect(key,detail){
   el('info').innerHTML=html+'<p class="note">A zero means no assigned detection. Counts include each sample once per allele.</p>';
   if(graph.maf!=null)showSites(detail);
 }
-function tracks(key){
-  const region=el('window').value;
-  let html='';
-  for(const p of graph.paths){
-    const genes=p.occurrences;
-    const centers=region==='all'?[null]:genes.map((g,i)=>g.locus===key?i:null).filter(i=>i!==null);
-    for(const center of centers){
-      const start=center===null?0:Math.max(0,center-Number(region));
-      const last=center===null?genes.length:Math.min(genes.length,center+Number(region)+1);
-      html+='<div class="track"><div class="label"><b>'+esc(p.sample)+'</b><br><small>'+esc(p.contig)+(p.circular?' · circular':' · linear')+'</small></div>'+(start?'… ':'');
-      for(let i=start;i<last;i++){
-        const g=genes[i],step=p.steps[i],k=g.locus;
-        const title=[g.feature,g.start+'–'+g.end,g.allele||'no allele',...g.flags].join(' · ');
-        const cls=k===key?'selected':k&&stats[k].count<n?'part':'';
-        html+='<button class="gene '+cls+'" title="'+esc(title)+'" '+(k?'data-key="'+k+'"':'disabled')+'>'+(g.strand==='-'?'← ':'')+
-          esc(names[k]||g.family||'?')+(g.strand==='+'?' →':'')+'</button>';
-        if(step&&(i+1<last||step.origin)){
-          const seq=graph.sequences[step.sequence]||'';
-          html+=step.edge?'<span class="gap" title="'+esc([step.kind,seq,step.interval].filter(Boolean).join(' · '))+'">'+step.gap+'</span>':'<span class="block" title="'+esc(step.reason)+'">‖</span>';
-          if(step.origin)html+='<span class="origin">↻ origin</span>';
-        }
-      }
-      html+=(last<genes.length?' …':'')+'</div>';
-    }
-  }
-  el('paths').innerHTML=html;
-  el('issues').textContent=(graph.unresolved??genes.filter(g=>!g.locus&&g.kind==='CDS').length)+' unresolved CDS · '+(graph.unplacedCount??graph.unplaced.length)+' unplaced Panaroo records in the full dataset';
-}
-function loadPart(name,panel){
-  el(panel).textContent='Loading…';
-  const script=document.createElement('script');
-  script.src=encodeURIComponent(graph.folder)+'/'+name+'.js';
-  script.onerror=()=>{el(panel).textContent='Missing preview data. Keep the HTML and data directory together.';script.remove()};
-  script.onload=()=>script.remove();
-  document.head.append(script);
-}
 function receivePart(name,data){
   const key=el('choice').value;
-  if(name==='s'+el('sample').value){
-    graph.paths=data.paths;graph.sequences=data.sequences;tracks(key);
-  }else if(graph.loci[key]?.part===name)inspect(key,data);
-}
-if(paged){
-  el('sample').hidden=false;
-  graph.samples.forEach((s,i)=>el('sample').add(new Option(s,i)));
-  el('sample').onchange=()=>loadPart('s'+el('sample').value,'paths');
+  if(graph.loci[key]?.part===name)inspect(key,data);
 }
 function draw(key){
   el('choice').value=key;
   ring(key);
-  if(paged&&key)loadPart(graph.loci[key].part,'info');else inspect(key);
-  tracks(key);
+  el('info').scrollTop=0;
+  inspect(key);
+  if(!paged||!key)return;
+  const script=document.createElement('script');
+  script.src=encodeURIComponent(graph.folder)+'/'+graph.loci[key].part+'.js';
+  script.onerror=()=>{
+    if(el('choice').value===key&&el('status'))el('status').textContent='For site and sequence details, keep '+graph.folder+'/ beside this HTML file.';
+    script.remove();
+  };
+  script.onload=()=>script.remove();
+  document.head.append(script);
 }
 document.addEventListener('click',e=>{const item=e.target.closest('[data-key]');if(item)draw(item.dataset.key)});
 el('plot').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();draw(e.target.dataset.key)}};
@@ -234,7 +224,6 @@ el('plot').onclick=e=>{
   const index=Math.round(Math.atan2(p.x,-p.y)*order.length/(2*Math.PI));
   draw(order[(index+order.length)%order.length]);
 };
-el('window').onchange=()=>tracks(el('choice').value);
-draw(order.find(k=>graph.loci[k].patterns>0)||order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
-if(paged)el('sample').onchange();
+const connected=new Set(Object.values(graph.edges).flatMap(e=>e.ends.map(end=>end[0])));
+draw(order.find(k=>graph.loci[k].patterns>0&&connected.has(k))||order.find(k=>graph.loci[k].patterns>0)||order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
 </script></html>
