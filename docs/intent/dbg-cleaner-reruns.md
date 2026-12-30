@@ -10,15 +10,15 @@ rebuild from scratch without manually finding and deleting run directories.
 
 - Use `dbg_cleaner_output/<species>/` by default, without a timestamp or
   random suffix. For example, use `dbg_cleaner_output/saureus/`.
-- On a normal rerun, reuse compatible outputs and recompute missing or
+- With `--re-run`, reuse compatible outputs and recompute missing or
   outdated stages.
-- With `--clean`, remove only generated DBG cleaner outputs for the
+- By default or with `--clean`, remove only generated DBG cleaner outputs for the
   selected run and rebuild from scratch.
 - Keep the existing runner interface, including the zoo-ardbeg wrapper.
 
 ```bash
 THREADS=24 bash ./scripts/zoo-ardbeg/run_dbg_cleaner.sh saureus all
-THREADS=24 bash ./scripts/zoo-ardbeg/run_dbg_cleaner.sh saureus all --clean
+THREADS=24 bash ./scripts/zoo-ardbeg/run_dbg_cleaner.sh saureus all --re-run
 ```
 
 ## Out of scope

@@ -104,7 +104,10 @@ Preserve complementary patterns separately at first. Computational reuse
 across complements requires verified equivalence and recoverable effect signs.
 Keep different loci distinct even when their sample vectors match.
 
-The primary analytical output is one row per distinct retained pattern.
+The SNP output is one row per distinct retained pattern.
+In parallel, build observed profiles from all substitution columns passing
+the call-rate criterion before applying any frequency cutoff. Use complete
+carriers and test each profile against the rest at the same MAF threshold.
 Complete alleles remain available for interpretation. Reconstructed
 haplotypes, protein variants and unitigs are comparators. Avoid a fixed
 maximum number of patterns per gene.
@@ -135,6 +138,8 @@ Add a separate analysis directory for each configuration.
 | variants.tsv | Source column or event, states, counts, call rate, MAF and filter decision |
 | patterns.tsv | Pattern ID and binary calls in manifest order |
 | pattern_masks.tsv | Callable isolates by pattern ID |
+| profiles.tsv and profile_masks.tsv | Retained SNP-defined profiles and complete-case masks |
+| profile_sources.tsv | All observed profile sequences, support, decision and source alleles |
 | pattern_sources.tsv | Pattern, locus, contributing variants, alleles and orientation |
 | locus_summary.tsv | Counts at each reduction stage, including loci with no retained variants |
 | settings.json | Index checksum, thresholds, samples, counts and aligner version |

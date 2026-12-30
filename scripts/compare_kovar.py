@@ -21,7 +21,9 @@ def compare(run, summary):
                    if float(r["maf"]) == maf)
     print(f"DBG cleaner: {n:,} samples, MAF >= {maf:g}")
     print(f"Exact alleles with carrier frequency >= {maf:g}: {frequent:,} (descriptive only)")
-    print(f"Distinct profiles summed over loci with retained sites: {profiles:,}")
+    print(f"Observed profiles summed over loci: {profiles:,}")
+    if "retained_profiles" in counts:
+        print(f"Independently retained profiles: {counts['retained_profiles']:,}")
     print(f"Retained sites: {counts['retained_sites']:,}")
     print(f"Within-locus patterns: {counts['patterns']:,}")
 

@@ -125,8 +125,8 @@ def execute(args):
         raise ValueError(f"Missing alignment directory: {args.msa_dir}")
     root = option("ROOT") or Path.cwd()
     if args.stage == "check" and args.species != "demo":
-        if args.clean:
-            raise ValueError("--clean requires run or all")
+        if args.clean or args.re_run:
+            raise ValueError("--clean and --re-run require run or all")
         return dataset(args, root, None)
     out = option("OUT") or root / "dbg_cleaner_output" / args.species
     print("Run directory:", out, flush=True)
@@ -144,7 +144,7 @@ def dataset(args, root, state):
     if demo:
         inputs = out / "input"
         key = signature(sources=["synthetic.py"])
-        if args.clean or not state.matches("demo", key):
+        if not args.re_run or not state.matches("demo", key):
             with TemporaryDirectory(dir=out) as tmp:
                 generate(Path(tmp) / "input", RELOCATIONS)
                 state.publish("demo", key, Path(tmp))
@@ -188,11 +188,12 @@ def dataset(args, root, state):
                               sources=["inputs.py", "graph.py", "anchors.py", "consensus.py",
                                        "markers.py", "__main__.py", "parallel.py"])
         previous = state.stages.get("graph", {})
-        checked = not args.clean and previous.get("key") == graph_key and previous.get("checked")
+        checked = args.re_run and previous.get("key") == graph_key and previous.get("checked")
         if args.stage == "all" and not checked:
             check_coordinates(samples, args.threads)
             checked = True
-        if args.clean:
+        if not args.re_run:
+            print("Fresh build: clearing managed outputs for", species, flush=True)
             state.discard(*(s for s in state.stages if s != "demo"))
         if not supplied:
             key = digest(generated)
@@ -283,7 +284,9 @@ def main():
     parser.add_argument("stage", nargs="?", choices=("check", "run", "all"), default="check",
                         help="check inputs (default), run the builder, or all for checks, build and preview")
     add_threads(parser)
-    parser.add_argument("--clean", action="store_true", help="Rebuild managed outputs for this run")
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument("--clean", action="store_true", help="Rebuild managed outputs (default)")
+    policy.add_argument("--re-run", action="store_true", help="Reuse verified compatible stages")
     thresholds(parser)
     parser.add_argument("--msa-dir", type=Path, help="Existing per-family alignments")
     markers = parser.add_mutually_exclusive_group()

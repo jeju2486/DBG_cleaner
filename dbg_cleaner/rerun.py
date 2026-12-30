@@ -14,7 +14,7 @@ PRODUCTS = {
     "manifest": r"manifest\.tsv",
     "graph": r"graph/(graph\.json|(hits|uncertainty|family_carriage|carriage|alleles|allele_callable|markers|marker_callable|intervals)\.tsv)",
     "alignments": r"alignments/(metadata\.json|alignment_index\.tsv|L[0-9a-f]{24}\.json)",
-    "analysis": r"analysis/(settings\.json|(variants|patterns|pattern_masks|pattern_sources|locus_summary|sensitivity)\.tsv)",
+    "analysis": r"analysis/(settings\.json|(variants|patterns|pattern_masks|pattern_sources|profiles|profile_masks|profile_sources|locus_summary|sensitivity)\.tsv)",
     "summary": r"graph/summary\.json|run\.log",
     "preview": r"overview\.html|overview_data/[lu][0-9]+\.js",
 }
@@ -109,6 +109,9 @@ class Run:
                  for name in self.stages.get(stage, {}).get("files", {})]
         for path in paths:
             path.unlink(missing_ok=True)
+        for folder in {p.parent for p in paths if p.parent != self.root}:
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
         for stage in stages:
             self.stages.pop(stage, None)
         self.save()

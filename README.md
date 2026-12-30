@@ -55,7 +55,10 @@ python -m dbg_cleaner.preview RUN RUN/consensus.html --cohort
 ```
 
 Keep `consensus.html` and `consensus_data/` together.
-Switch between retained patterns and original alleles. Select a locus and
+The inner track shows the fraction of samples carrying each locus, the
+middle track counts retained SNP sites, and the outer track counts retained
+allele profiles. Switch the outer track to SNP patterns or original alleles.
+Select a locus and
 click a site to highlight the aligned bases. Show excluded sites to inspect
 filter decisions. The alignment lists each distinct callable allele once,
 with its isolate count.
@@ -100,6 +103,16 @@ once. Non-carriers and missing bases contribute to neither allele count.
 Gaps, multiallelic columns and rare changes remain in the evidence.
 This filter leaves carriage, complete sequences and graph paths intact.
 
+Version 0.5 constructs allele profiles independently of SNP frequency.
+All substitution columns meeting the call-rate criterion, including rare
+and multiallelic sites, define the profile. Gaps are missing. Only carriers
+with a base in every profile column contribute. Loci without substitution
+columns have no variable profile. Sequences differing only by indels can
+share a profile. Each profile is compared with all other complete profiles
+at the locus. If its frequency is p, it passes when both states occur and
+min(p, 1 − p) ≥ `--maf`. Exactly 5% passes at the default. An excluded
+profile still contributes to the comparison group for other profiles.
+
 * `alignments/` contains the index, sample order and per-locus rows and memberships.
 * `analysis/variants.tsv` records variable alignment columns (one-based),
   counts, MAF and decisions. A tied count uses the alphabetically first base as positive.
@@ -107,8 +120,14 @@ This filter leaves carriage, complete sequences and graph paths intact.
   positive sets with identical callable sets within a locus. Interpret zeros
   only where the mask is one. Complementary patterns remain separate.
   `pattern_sources.tsv` links each pattern to columns and positive alleles.
+* `profiles.tsv` and `profile_masks.tsv` contain retained profile calls and
+  their callable masks. `profile_sources.tsv` retains every observed profile,
+  its frequency, filter decision and original allele IDs. Read its bases in
+  order of increasing `variants.tsv` column with `profile_column=1` at the locus.
+  These are separate exports. KOVAR versions reconstructing profiles from
+  retained SNPs will continue using their own definition.
 * `locus_summary.tsv` and `sensitivity.tsv` compare allele, site and pattern
-  counts. Profiles count complete sequences at selected sites only.
+  counts. Profile identities remain fixed across MAF thresholds.
   `settings.json` records thresholds, sample order and alignment provenance.
 
 To change the threshold for a new run or re-filter a saved alignment cache,
@@ -164,12 +183,16 @@ zoo-ardbeg wrapper forwards the same options.
 
 ```sh
 THREADS=24 dbg-cleaner-run saureus all
-THREADS=24 dbg-cleaner-run saureus all --maf 0.01
-THREADS=24 dbg-cleaner-run saureus all --clean
+THREADS=24 dbg-cleaner-run saureus all --re-run
+THREADS=24 dbg-cleaner-run saureus all --re-run --maf 0.01
 ```
 
+**Fresh builds are the default from 0.5.0.** Both `run` and `all` clear
+the selected run's managed files and empty product folders before rebuilding.
+`--clean` remains an explicit alias. Use `--re-run` to keep compatible stages.
+
 The runner records compatibility keys and file checksums in
-`.dbg-cleaner.json`. Keep this file with the results. On reruns it checks
+`.dbg-cleaner.json`. Keep this file with the results. With `--re-run` it checks
 input content, relevant code, settings and generated files. The terminal
 prints which stages were reused. Summary timings describe the original
 stage computations, including any reused stages.
@@ -178,11 +201,10 @@ stage computations, including any reused stages.
   Panaroo tables, reviewed assignments or unitig inputs rebuild the graph.
 - Changing external alignments starts at alignment. Changing MAF or call
   rate starts at filtering. A missing viewer can be regenerated with `all`.
-- `--clean` forces a rebuild of runner-managed files for the selected run.
-  It leaves unrelated files, separately generated diagnoses, older timestamped
+- Cleanup leaves unrelated files, separately generated diagnoses, older timestamped
   directories and other species alone. Standalone `check` does not clean.
-- The first run after upgrading builds fresh. Older outputs lack compatibility
-  records. If an unmanaged file occupies a required path, select a different
+- Runs without compatibility records cannot be reused. If an unmanaged file
+  occupies a required path, select a different
   `OUT` or move the conflicting file. Only one writer may use a run at a time.
 
 The lower-level `dbg-cleaner` command still requires a new `--out` directory,

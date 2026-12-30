@@ -68,10 +68,19 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
 
     loci = {}
     sites = defaultdict(list)
+    profiles = defaultdict(list)
+    has_profiles = False
     maf = None
     if analysis_root:
         analysis = analysis_root / "analysis"
-        maf = json.loads((analysis / "settings.json").read_text(encoding="utf8"))["maf"]
+        settings = json.loads((analysis / "settings.json").read_text(encoding="utf8"))
+        maf = settings["maf"]
+        has_profiles = "profile_definition" in settings
+        if has_profiles:
+            with (analysis / "profile_sources.tsv").open(encoding="utf8", newline="") as stream:
+                for row in csv.DictReader(stream, delimiter="\t"):
+                    profiles[row["locus"]].append([row["profile"], int(row["count"]),
+                        int(row["callable"]), row["reason"], row["alleles"]])
         with (analysis / "variants.tsv").open(encoding="utf8", newline="") as stream:
             for row in csv.DictReader(stream, delimiter="\t"):
                 sites[row["locus"]].append([int(row["column"]), row["counts"], row["maf"],
@@ -82,6 +91,9 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
         loci[key] = dict(family=locus["family"], method=locus["method"], count=len(locus["copies"]),
                          masked=len(locus["masked_carriers"]), diversity=len(alleles), part=f"l{i}")
         variants = sites.pop(key, [])
+        profile_rows = profiles.pop(key, [])
+        if has_profiles:
+            loci[key]["profiles"] = sum(row[3] == "retained" for row in profile_rows)
         loci[key]["patterns"] = len({s[4] for s in variants if s[4]})
         loci[key]["retained"] = sum(bool(s[4]) for s in variants)
         alignment = None
@@ -89,7 +101,7 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
             alignment = json.loads((analysis_root / "alignments" / (key + ".json")).read_bytes())
         part(f"l{i}", dict(carriers=sorted(indices[s] for s in locus["copies"]),
                            masked=locus["masked_carriers"], markers=markers.get(key, []),
-                           variants=variants, alignment=alignment,
+                           variants=variants, alignment=alignment, profiles=profile_rows,
                            alleles=[[a, sorted(indices), graph["sequences"][graph["alleles"][a]["sequence"]]]
                                     for a, indices in alleles.items()]))
     edges = {k: dict(ends=e["ends"], n_samples=e["n_samples"]) for k, e in graph["edges"].items()}
