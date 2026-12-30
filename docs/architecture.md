@@ -145,10 +145,12 @@ Add a separate analysis directory for each configuration.
 | settings.json | Index checksum, thresholds, samples, counts and aligner version |
 | sensitivity.tsv | Sites, patterns and complete profiles across MAF thresholds |
 
-Use the circular overview for carriage and within-locus diversity. Let users
-switch between exact allele counts and retained pattern counts. Use the locus panel to
-inspect neighbours, alignment positions and original alleles. The graph
-retains sample paths separately. Pattern counts may overlap across carriers.
+The circular overview uses observed carriage, retained SNP sites and
+retained allele profiles. The preview reads both counts directly from
+`locus_summary.tsv`. Display positions use median centre distances between
+anchors and median relative positions within intervals. Exact coordinates
+come from the selected isolate's original path. Exporting the figure
+retains the scales and legend while omitting the interactive controls.
 
 ## 6. Validation and development order
 

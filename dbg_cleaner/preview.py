@@ -1,9 +1,8 @@
-"""Render a portable, offline inspection page for a small graph."""
+"""Render a portable, offline inspection page for a locus graph."""
 import argparse
 import csv
 import json
 from collections import defaultdict
-from itertools import groupby
 from pathlib import Path
 from .layout import backbone
 
@@ -22,7 +21,7 @@ def render(dataset, output):
 
 
 def render_cohort(graph, output, analysis_root=None, inline=False):
-    """Write a compact offline index and load allele details on demand."""
+    """Write a compact offline index and load isolate coordinates on demand."""
     if output.exists():
         raise FileExistsError(f"Choose a new preview filename: {output}")
     folder = output.with_name(output.stem + "_data")
@@ -41,73 +40,45 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
 
     layout = backbone(graph)
     order = sorted(graph["loci"], key=lambda k: (graph["loci"][k]["family"], k))
-    missing = defaultdict(list)
-    for r in graph["unplaced"]:
-        missing[r["sample"]].append([r["token"], r["families"], r["reason"]])
     indices = {s: i for i, s in enumerate(graph["samples"])}
-    carriers = defaultdict(lambda: defaultdict(set))
-    markers = defaultdict(list)
-    unresolved = 0
-    for marker in graph["markers"].values():
-        markers[marker["locus"]].append(marker)
-    for i, (sample, paths) in enumerate(groupby(graph["paths"], lambda p: p["sample"])):
-        assert graph["samples"][i] == sample
-        coords, unknown = defaultdict(list), []
-        for p in paths:
-            for g in p["occurrences"]:
-                key = g["locus"]
-                row = [p["contig"], g["start"], g["end"], g["strand"], g["feature"]]
-                if key:
-                    coords[key].append(row + [g["allele"]])
-                    if g["allele"]:
-                        carriers[key][g["allele"]].add(i)
-                elif g["kind"] == "CDS":
-                    unresolved += 1
-                    unknown.append(row + [g["family"], g["flags"]])
-        part(f"u{i}", dict(coords=coords, unknown=unknown, unplaced=missing[sample]))
+    coords = defaultdict(list)
+    for path in graph["paths"]:
+        sample = indices[path["sample"]]
+        for g in path["occurrences"]:
+            if g["locus"]:
+                coords[g["locus"]].append([sample, path["contig"], g["start"], g["end"], g["strand"]])
 
-    loci = {}
-    sites = defaultdict(list)
-    profiles = defaultdict(list)
-    has_profiles = False
+    # The summary already counts retained sites and profiles independently.
+    # Keep alignments, sequences and binary SNP patterns out of the viewer.
+    summary = {}
     maf = None
     if analysis_root:
         analysis = analysis_root / "analysis"
-        settings = json.loads((analysis / "settings.json").read_text(encoding="utf8"))
-        maf = settings["maf"]
-        has_profiles = "profile_definition" in settings
-        if has_profiles:
-            with (analysis / "profile_sources.tsv").open(encoding="utf8", newline="") as stream:
-                for row in csv.DictReader(stream, delimiter="\t"):
-                    profiles[row["locus"]].append([row["profile"], int(row["count"]),
-                        int(row["callable"]), row["reason"], row["alleles"]])
-        with (analysis / "variants.tsv").open(encoding="utf8", newline="") as stream:
-            for row in csv.DictReader(stream, delimiter="\t"):
-                sites[row["locus"]].append([int(row["column"]), row["counts"], row["maf"],
-                                            row["reason"], row["pattern"], int(row["gaps"])])
+        maf = json.loads((analysis / "settings.json").read_text(encoding="utf8"))["maf"]
+        with (analysis / "locus_summary.tsv").open(encoding="utf8", newline="") as stream:
+            summary = {r["locus"]: r for r in csv.DictReader(stream, delimiter="\t")}
+    originals = defaultdict(int)
+    for allele in graph["alleles"].values():
+        originals[allele["locus"]] += 1
+
+    loci = {}
     for i, key in enumerate(order):
         locus = graph["loci"][key]
-        alleles = carriers.pop(key, {})
-        loci[key] = dict(family=locus["family"], method=locus["method"], count=len(locus["copies"]),
-                         masked=len(locus["masked_carriers"]), diversity=len(alleles), part=f"l{i}")
-        variants = sites.pop(key, [])
-        profile_rows = profiles.pop(key, [])
-        if has_profiles:
-            loci[key]["profiles"] = sum(row[3] == "retained" for row in profile_rows)
-        loci[key]["patterns"] = len({s[4] for s in variants if s[4]})
-        loci[key]["retained"] = sum(bool(s[4]) for s in variants)
-        alignment = None
-        if variants:
-            alignment = json.loads((analysis_root / "alignments" / (key + ".json")).read_bytes())
-        part(f"l{i}", dict(carriers=sorted(indices[s] for s in locus["copies"]),
-                           masked=locus["masked_carriers"], markers=markers.get(key, []),
-                           variants=variants, alignment=alignment, profiles=profile_rows,
-                           alleles=[[a, sorted(indices), graph["sequences"][graph["alleles"][a]["sequence"]]]
-                                    for a, indices in alleles.items()]))
-    edges = {k: dict(ends=e["ends"], n_samples=e["n_samples"]) for k, e in graph["edges"].items()}
-    write_html(dict(schema=graph["schema"], samples=graph["samples"], loci=loci, edges=edges,
-                    folder=folder.name, embedded=embedded, layout=layout, maf=maf, paths=[], sequences={}, unresolved=unresolved,
-                    unplacedCount=len(graph["unplaced"])), output)
+        rows = coords.pop(key, [])
+        row = summary[key] if analysis_root else {}
+        loci[key] = dict(family=locus["family"], count=len(locus["copies"]),
+                         profiles=int(row["retained_profiles"]) if "retained_profiles" in row else None,
+                         retained=int(row["retained_sites"]) if row else None,
+                         diversity=originals[key], part=f"l{i}", first=rows[0] if rows else None,
+                         multiple=len(rows) > 1)
+        part(f"l{i}", rows)
+
+    # Preserve an example coordinate even when sharing just the HTML.
+    arcs = [[[key, layout["positions"][key]["centre"], layout["positions"][key]["length"]]
+             for slot in arc for key in slot] for arc in layout["arcs"]]
+    write_html(dict(schema=graph["schema"], samples=graph["samples"], loci=loci,
+                    folder=folder.name, embedded=embedded, arcs=arcs, widths=layout["widths"],
+                    ambiguous=layout["ambiguous"], maf=maf), output)
 
 
 if __name__ == "__main__":

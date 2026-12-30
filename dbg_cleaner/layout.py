@@ -1,7 +1,17 @@
 """Display-only coordinates derived from observed oriented anchor intervals."""
+from array import array
 from collections import defaultdict
+from statistics import median
 
 from .anchors import segments
+
+
+def centre_distance(first, gene, path):
+    """Half the two CDS lengths plus the signed distance between their edges."""
+    gap = gene["start"] - first["end"] - 1
+    if path["circular"] and gene["start"] < first["start"]:
+        gap += path["length"]
+    return gap + (first["end"] - first["start"] + gene["end"] - gene["start"] + 2) / 2
 
 
 def backbone(graph):
@@ -11,7 +21,13 @@ def backbone(graph):
     votes = defaultdict(int)
     contexts = defaultdict(lambda: defaultdict(int))
     routes = defaultdict(int)
+    lengths = defaultdict(lambda: array("d"))
+    spans = defaultdict(lambda: array("d"))
+    fractions = defaultdict(lambda: array("d"))
     for path, genes, circular in segments(graph["paths"]):
+        for g in genes:
+            if g["locus"]:
+                lengths[g["locus"]].append(g["end"] - g["start"] + 1)
         indices = [i for i, g in enumerate(genes) if g["family"] in retained]
         if len(indices) < 2:
             continue
@@ -24,12 +40,19 @@ def backbone(graph):
             right = (b["locus"], 5 if b["strand"] == "+" else 3)
             site = tuple(sorted((left, right)))
             votes[site] |= bit
+            distance = centre_distance(a, b, path)
+            if distance > 0:
+                spans[site].append(distance)
             interior = []
             for k in range(i + 1, j):
                 g = genes[k % len(genes)]
                 key = g["locus"]
                 if key:
                     contexts[key][site] |= bit
+                    offset = centre_distance(a, g, path)
+                    if 0 < offset < distance:
+                        # Measure in canonical orientation, even on reversed contigs.
+                        fractions[site, key].append((offset if left < right else distance-offset) / distance)
                 sign = 1 if g["strand"] == "+" else -1
                 interior.append((key, sign if left < right else -sign))
             if left > right:
@@ -44,7 +67,7 @@ def backbone(graph):
     links = {}
     for (a, b), bits in votes.items():
         n = bits.bit_count()
-        if n >= 2 and 2*n > max(totals[a].bit_count(), totals[b].bit_count()):
+        if (a, b) in spans and n >= 2 and 2*n > max(totals[a].bit_count(), totals[b].bit_count()):
             links[a], links[b] = b, a
 
     # Traverse from open ends first. Cut cycles at a deterministic display seam.
@@ -62,44 +85,58 @@ def backbone(graph):
             key, entry = links[exit_end]
         if len(chain) > 1:
             chains.append(chain)
-    positions, intervals, arcs = {}, {}, []
+    positions, intervals, arcs, widths = {}, {}, [], []
     for number, chain in enumerate(sorted(chains, key=lambda x: (-len(x), x)), 1):
         arc = []
+        # Open chains include the two terminal half genes. A cycle already
+        # includes them in its closing interval, which is counted exactly once.
+        cycle = chain[0] in links
+        centre = 0 if cycle else median(lengths[chain[0][0]]) / 2
         for rank, (key, entry) in enumerate(chain, 1):
-            positions[key] = dict(segment=number, rank=rank, direction="+" if entry == 5 else "-")
+            positions[key] = dict(segment=number, rank=rank, direction="+" if entry == 5 else "-",
+                                  centre=centre, length=median(lengths[key]))
             arc.append([key])
             next_end = links.get((key, 8-entry))
             if next_end:
                 site = tuple(sorted(((key, 8-entry), next_end)))
-                intervals[site] = (number, rank, key, next_end[0], arc[-1])
+                span = median(spans[site])
+                intervals[site] = (number, key, next_end[0], arc[-1], span)
+                centre += span
         arcs.append(arc)
+        widths.append(centre if cycle else centre + positions[key]["length"] / 2)
     for key, sites in sorted(contexts.items()):
         if len(sites) != 1:
             continue
         site, bits = next(iter(sites.items()))
-        if site in intervals:
-            number, rank, a, b, slot = intervals[site]
+        if site in intervals and (site, key) in fractions:
+            number, a, b, slot, span = intervals[site]
+            fraction = median(fractions[site, key])
+            if site[0][0] != a:
+                fraction = 1 - fraction
             slot.append(key)
-            positions[key] = dict(segment=number, between=[a,b], support=bits.bit_count())
+            positions[key] = dict(segment=number, between=[a,b], support=bits.bit_count(),
+                                  centre=positions[a]["centre"] + span * fraction,
+                                  length=median(lengths[key]))
 
     # Store each distinct route once, including conflicting and singleton traversals.
     evidence = []
     for (a, b), bits in sorted(votes.items()):
         evidence.append([a, b, bits.bit_count(), links.get(a) == b])
     alternatives = []
-    # Prefer the most supported observed order inside a slot. Unshared
-    # alternatives get display space only, never extra adjacency edges.
-    within = defaultdict(dict)
     for (site, interior), bits in sorted(routes.items(), key=lambda x: (-x[1].bit_count(), str(x[0]))):
         a, b = site
-        if site in intervals:
-            if a[0] != intervals[site][2]:
-                a, b = b, a
-                interior = [(key, -sign) for key, sign in reversed(interior)]
-            for key, _ in interior:
-                within[site].setdefault(key, len(within[site]))
+        if site in intervals and a[0] != intervals[site][1]:
+            a, b = b, a
+            interior = [(key, -sign) for key, sign in reversed(interior)]
         alternatives.append([a, b, interior, bits.bit_count()])
-    for site, (_, _, _, _, slot) in intervals.items():
-        slot[1:] = sorted(slot[1:], key=within[site].get)
-    return dict(arcs=arcs, positions=positions, links=evidence, routes=alternatives,
+    for _, _, _, slot, _ in intervals.values():
+        slot[1:] = sorted(slot[1:], key=lambda k: positions[k]["centre"])
+    # Put a cycle's display seam between loci, never through its first anchor.
+    for arc, width in zip(arcs, widths):
+        if positions[arc[0][0]]["centre"] == 0:
+            shift = (width - positions[arc[-1][-1]]["centre"]) / 2
+            for slot in arc:
+                for key in slot:
+                    positions[key]["centre"] += shift
+    return dict(arcs=arcs, widths=widths, positions=positions, links=evidence, routes=alternatives,
                 ambiguous=sorted(k for k, sites in contexts.items() if len(sites) > 1))

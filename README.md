@@ -30,22 +30,36 @@ THREADS=24 dbg-cleaner-run saureus all
 
 The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
-The HTML alone shows gene neighbourhoods and a summary for each locus.
-Keep the overview_data/ folder beside it to load coordinates, sequences and site details.
-Core means detected in every sample. Accessory covers the remaining assigned
-loci, including those with potentially missed detections.
 
-The consensus ring shows relative order, with breaks between segments. A link
-requires at least two distinct isolates and a strict majority of observed
-traversals at each facing anchor end. The ring never establishes circularity
-or base-pair distance. Purple links show directly observed neighbours.
-Loci observed in a single supported interval have slots there. The most
-supported routes determine display order first. Slots from alternative paths
-do not imply that these genes occur together. Inspect the interval details
-for observed paths and isolate counts. A question mark marks an unresolved
-intervening gene. Use the placement filter to inspect loci off the ring.
-Select a carrier to see original contig coordinates (one-based, inclusive)
-and strand. Unresolved CDSs and unplaced records are listed separately.
+### Read and export the figure
+
+Open `overview.html` locally. Read each track outwards from its own zero.
+The inner black track shows the percentage of isolates with observed carriage.
+The blue track counts retained SNP sites per locus on a log(1 + count) scale.
+The red track counts independently retained SNP-defined allele profiles.
+The tick labels give the original values. **Export SVG** saves the figure
+and legend without the selection marker, controls or isolate details.
+
+Click a locus or search by gene name. Repeated clicks cycle through loci
+at the same position. Search also includes loci without a unique position.
+Choose an isolate to see its contig, one-based inclusive coordinates and strand.
+Keep `overview_data/` beside the HTML for all observations. The HTML alone
+includes one example coordinate per locus. Both contain sample identifiers.
+
+The circle shows approximate spacing in consensus order. An anchor link
+requires at least two isolates and a strict majority at both facing ends.
+The distance between consecutive anchor centres is the median measured
+on contigs spanning both anchors. This incorporates gene lengths, intergenic
+distances, overlaps and intervening genes. Each intervening locus is placed
+at its median fractional position between those anchors. Alternative paths
+can therefore overlap. Gene widths use median observed lengths, clipped
+at neighbouring midpoints. The gaps between chains have no measured
+distance. The circle does not establish chromosome closure
+or a single genome coordinate system.
+
+To update an existing managed run after upgrading the viewer, use the
+same inputs and options with `THREADS=24 dbg-cleaner-run saureus all --re-run`.
+Compatible graph, alignment and analysis outputs are reused.
 
 Generate a separate viewer from an existing cohort run without rerunning
 the analysis. Choose a fresh output name. This loads the full graph into RAM.
@@ -54,15 +68,8 @@ the analysis. Choose a fresh output name. This loads the full graph into RAM.
 python -m dbg_cleaner.preview RUN RUN/consensus.html --cohort
 ```
 
-Keep `consensus.html` and `consensus_data/` together.
-The inner track shows the fraction of samples carrying each locus, the
-middle track counts retained SNP sites, and the outer track counts retained
-allele profiles. Switch the outer track to SNP patterns or original alleles.
-Select a locus and
-click a site to highlight the aligned bases. Show excluded sites to inspect
-filter decisions. The alignment lists each distinct callable allele once,
-with its isolate count.
-The data files contain sample identifiers and DNA. Open only trusted previews.
+Keep `consensus.html` and `consensus_data/` together. Open only trusted previews.
+The original sequences, alignments and filter decisions remain in the run.
 
 Use `check` for input validation alone or `run` to build without a separate
 validation pass or cohort preview. Both the dataset runner and the lower-level
@@ -222,11 +229,10 @@ python -m dbg_cleaner.preview runs/result runs/result/overview.html
 python -m unittest discover -s tests -v
 ```
 
-Open `runs/result/overview.html` locally. Select a locus to inspect its
-sequences and unitig links. Click a neighbour to inspect its locus.
-Full contig paths and intergenic evidence remain in graph.json.
-The HTML embeds sample identifiers and sequences. Treat it as sensitive
-whenever the inputs are sensitive.
+Open `runs/result/overview.html` locally. This graph-only preview shows
+original allele counts and carriage, with all isolate coordinates embedded.
+Use the cohort preview above for filtered alleles and SNPs. Full contig
+paths, unitig links and intergenic evidence remain in `graph.json`.
 
 Optional installation with `python -m pip install -e ".[fast]"` adds
 `pyahocorasick` for multi-pattern matching and a `dbg-cleaner` command.

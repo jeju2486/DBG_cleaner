@@ -257,6 +257,11 @@ class Synthetic(unittest.TestCase):
                                              samples=self.graph["samples"][::-1])))
         self.assertEqual(len(view["arcs"]), 1)
         self.assertEqual(len(view["positions"]), 10)
+        # 12 bp genes with 2 bp (A-B) and 5 bp (C-D) gaps. Alternative
+        # insertions between B and C contribute their median span only once.
+        centres = [view["positions"][self.ids[f]]["centre"] for f in "ABCDE"]
+        self.assertEqual(centres, [6, 20, 48, 65, 79])
+        self.assertEqual(view["widths"], [85])
         self.assertEqual(len(view["links"]), 4)  # no artificial end-to-start link
         self.assertTrue(any(len(path) == 2 and support == 2
                             for a, b, path, support in view["routes"]))
