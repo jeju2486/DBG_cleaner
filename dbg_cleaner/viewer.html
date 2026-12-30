@@ -24,40 +24,43 @@ code{font-size:13px;overflow-wrap:anywhere}details{margin-top:12px}summary{curso
 #columns button.active{border-color:#664ba3;background:#eee9fb}
 #bases{overflow:auto;max-height:156px;font:13px/1.65 monospace;white-space:pre;color:#49686c}mark{background:#e1d6ff;color:#41228a;font-weight:bold}
 #info{max-height:480px;overflow:auto}summary{color:#255d61}
+#scope,#isolate{margin-top:10px;font-size:13px}#records,.routes{max-height:160px;overflow:auto;margin-top:7px}
+#coords{margin-top:6px;overflow-wrap:anywhere}.side{margin:10px 0;padding-top:10px}
+#sample{font-size:13px;padding:4px}#info{max-height:495px}
 </style>
 <main>
 <header><div><div class="caps">DBG cleaner &nbsp; / &nbsp; Graph inspection</div><h1>Gene carriage and alleles</h1></div><span id="totals"></span></header>
 <p id="overview"></p>
 <div class="top">
-<section><div class="row"><h2>Gene neighbourhoods</h2><select id="mode" aria-label="Spokes" hidden><option value="patterns">Retained patterns</option><option value="alleles">Original alleles</option></select></div><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
+<section><div class="row"><h2>Consensus order</h2><select id="mode" aria-label="Spokes" hidden><option value="patterns">Retained patterns</option><option value="alleles">Original alleles</option></select></div><select hidden id="segment" aria-label="Focus on a segment"><option value="all">All segments</option></select><svg id="plot" viewBox="-228 -228 456 456" aria-label="Locus graph"></svg>
 <p class="note"><b style="color:#137d74">● Core <span id="core"></span></b> &nbsp; <b style="color:#ab601d">● Accessory <span id="accessory"></span></b> &nbsp; <b style="color:#664ba3">● Selected</b></p>
 <p class="note" id="legend">Each spoke is an allele. Length shows carrier count. Lines join observed neighbours. The layout does not imply a circular genome.</p></section>
-<section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><div id="info"></div></section>
+<section><div class="row"><h2>Inspect a locus</h2><select id="choice" aria-label="Select a locus"></select></div><select id="scope" aria-label="Placement filter"><option value="all">All loci</option><option value="placed">On backbone</option><option value="multi">Multiple intervals</option><option value="none">No consensus position</option></select><div id="info"></div></section>
 </div>
+<details id="unknown"><summary>Unresolved CDSs and unplaced records by isolate</summary><select aria-label="Inspect unresolved records" id="isolate"></select><div class="note" id="records"></div></details>
 <p class="note" id="issues"></p>
 </main>
 <script>
 const graph=/*GRAPH_DATA*/;
 const el=id=>document.getElementById(id);
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
-const genes=graph.paths.flatMap(p=>p.occurrences);
-const paged=!!graph.folder;
-const order=paged?Object.keys(graph.loci):[...new Set(genes.map(g=>g.locus).filter(Boolean))];
+const layout=graph.layout, positions=layout.positions, multi=new Set(layout.ambiguous);
+const order=Object.keys(graph.loci);
+const category=k=>multi.has(k)?'multi':positions[k]?'placed':'none';
 const n=graph.samples.length, names={}, seen=Object.create(null), stats={};
 for(const key of order){
   const l=graph.loci[key], f=l.family;
   seen[f]=(seen[f]||0)+1;
   names[key]=f+(l.method==='single_copy_family'?'':'·'+seen[f]);
-  stats[key]={count:l.count??Object.keys(l.copies).length, alleles:new Map()};
-  el('choice').add(new Option(names[key],key));
+  stats[key]={count:l.count, alleles:new Map()};
+
 }
-for(const p of graph.paths)for(const g of p.occurrences){
-  if(!g.locus)continue;
-  const s=stats[g.locus];
-  if(!g.allele)continue;
-  if(!s.alleles.has(g.allele))s.alleles.set(g.allele,new Set());
-  s.alleles.get(g.allele).add(p.sample);
+function choices(){
+  const scope=el('scope').value, list=document.createDocumentFragment();
+  for(const k of order)if(scope==='all'||category(k)===scope)list.append(new Option(names[k],k));
+  el('choice').replaceChildren(list);
 }
+choices();
 const fmt=x=>x.toLocaleString('en-US');
 const core=order.filter(k=>stats[k].count===n).length;
 el('totals').textContent=fmt(n)+' samples · '+fmt(order.length)+' loci · '+fmt(Object.keys(graph.edges).length)+' edges';
@@ -69,60 +72,73 @@ if(graph.maf!=null){
   const retained=loci.every(l=>l.retained!=null)?total('retained'):graph.retainedSites;
   el('overview').innerHTML='<b>'+total('diversity')+'</b> original alleles'+
     (retained!=null?' · <b>'+fmt(retained)+'</b> retained sites':'')+
-    ' · <b>'+total('patterns')+'</b> patterns across '+fmt(loci.filter(l=>l.patterns>0).length)+' loci at MAF ≥ '+fmt(100*graph.maf)+'%';
+    ' · <b>'+total('patterns')+'</b> '+(total('patterns')==='1'?'pattern':'patterns')+' across '+fmt(loci.filter(l=>l.patterns>0).length)+(loci.filter(l=>l.patterns>0).length===1?' locus':' loci')+' at MAF ≥ '+fmt(100*graph.maf)+'%';
 }
 el('issues').textContent='Core requires detection in every sample. Accessory includes all other assigned loci. '+
-  fmt(graph.unresolved??genes.filter(g=>!g.locus&&g.kind==='CDS').length)+' unresolved CDS · '+fmt(graph.unplacedCount??graph.unplaced.length)+' unplaced Panaroo records.';
-const angle=i=>i*2*Math.PI/order.length;
+  fmt(graph.unresolved)+' unresolved CDS · '+fmt(graph.unplacedCount)+' unplaced Panaroo records.';
 const point=(a,r)=>[r*Math.sin(a),-r*Math.cos(a)];
+el('segment').hidden=layout.arcs.length<2;
+layout.arcs.forEach((arc,i)=>el('segment').add(new Option('Segment '+(i+1)+' · '+arc.length+' anchors',i+1)));
+let angles;
 function ring(active){
+  const focus=el('segment').value;
+  const arcs=focus==='all'?layout.arcs:[layout.arcs[Number(focus)-1]];
+  const slots=arcs.reduce((sum,arc)=>sum+arc.reduce((m,row)=>m+row.length,0),0);
+  const gap=Math.max(1,slots*.025/Math.max(1,arcs.length));
+  const step=2*Math.PI/(slots+gap*arcs.length||1);
+  const points={}, bands=[]; angles=[];
+  let start=gap/2;
+  for(const arc of arcs){
+    const from=start;
+    for(const row of arc)for(const k of row){
+      const angle=start++*step;
+      points[k]=point(angle,132); angles.push([angle,k]);
+    }
+    const a=from*step,b=(start-1)*step;
+    bands.push('<path d="M'+point(a,132)+'A132 132 0 '+Number(b-a>Math.PI)+' 1 '+point(b,132)+'" fill="none" stroke="#b8cfc9" stroke-width="4"/>');
+    start+=gap;
+  }
   const filtered=graph.maf!=null&&el('mode').value==='patterns';
-  const label=filtered?'retained patterns':'original alleles';
-  el('legend').textContent='Spokes show '+label+' by isolate count. Lines show observed neighbours. The circle is a layout.';
-  if(order.length>32){
-    el('legend').textContent='Spoke length shows the number of '+label+' on a log scale. Select a spoke to see its neighbours. Ring order is for display only.';
-    const points={}, strokes=['',''], diversity=k=>filtered?graph.loci[k].patterns:(graph.loci[k].diversity??stats[k].alleles.size);
-    const max=order.reduce((m,k)=>Math.max(m,diversity(k)),1);
-    order.forEach((k,i)=>{
-      const a=angle(i), p=points[k]=point(a,132);
-      strokes[Number(stats[k].count===n)]+='M'+p+'L'+point(a,134+65*Math.log1p(diversity(k))/Math.log1p(max));
-    });
-    const p=points[active];
-    let html=strokes.map((d,i)=>'<path d="'+d+'" stroke="'+(i?'#137d74':'#ab601d')+'" stroke-width="1.2"/>').join('');
+  const value=k=>filtered?graph.loci[k].patterns:graph.loci[k].diversity;
+  const max=angles.reduce((m,[a,k])=>Math.max(m,value(k)),1);
+  const strokes=['',''], labels=[];
+  for(const [a,k] of angles){
+    const p=points[k],q=point(a,136+63*Math.log1p(value(k))/Math.log1p(max));
+    strokes[Number(stats[k].count===n)]+='M'+p+'L'+q;
+    if(slots<=22){
+      const [x,y]=point(a,111);
+      labels.push('<g tabindex="0" role="button" data-key="'+k+'"><circle cx="'+p[0]+'" cy="'+p[1]+'" r="5" fill="'+(stats[k].count===n?'#137d74':'#ab601d')+'"/><text text-anchor="middle" x="'+x+'" y="'+(y+4)+'">'+esc(names[k].slice(0,9))+'</text></g>');
+    }
+  }
+  let html=bands.join('')+strokes.map((d,i)=>d?'<path d="'+d+'" stroke="'+(i?'#137d74':'#ab601d')+'" stroke-width="'+(slots<80?4:1.1)+'"/>':'').join('');
+  const p=points[active];
+  if(p){
     for(const e of Object.values(graph.edges)){
       const keys=e.ends.map(x=>x[0]);
       if(!keys.includes(active))continue;
-      const other=keys.find(k=>k!==active)||active;
-      html+='<path d="M'+p+'Q0 0 '+points[other]+'" fill="none" stroke="#947ac6"><title>'+esc(names[other])+' · '+e.n_samples+' samples</title></path>';
+      const other=keys.find(k=>k!==active);
+      if(points[other])html+='<path d="M'+p+'Q0 0 '+points[other]+'" fill="none" stroke="#947ac6"/>';
     }
-    el('plot').innerHTML=html+'<circle cx="'+p[0]+'" cy="'+p[1]+'" r="6" fill="#664ba3"/>';
-    return;
+    html+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="8" fill="#664ba3"/>';
   }
-  const plots={}, nodes=[];
-  order.forEach((key,i)=>{
-    const a=angle(i), s=stats[key], color=key===active?'#664ba3':s.count===n?'#137d74':'#ab601d';
-    const [x,y]=plots[key]=point(a,132),[tx,ty]=point(a,106);
-    let branches='', j=0;
-    const counts=filtered?graph.loci[key].pattern_counts:paged?graph.loci[key].counts:[...s.alleles.values()].map(a=>a.size);
-    for(const count of counts){
-      const offset=(j++-(counts.length-1)/2)*Math.min(.14,4/order.length/counts.length);
-      const [u,v]=point(a+offset,150+count*50/n);
-      branches+='<path stroke="'+color+'" stroke-width="3" d="M'+x+' '+y+'L'+u+' '+v+'"/><circle cx="'+u+'" cy="'+v+'" r="4" fill="'+color+'"/>';
-    }
-    const name=esc(names[key]);
-    nodes.push('<g tabindex="0" role="button" aria-label="'+name+'" data-key="'+key+'"><title>'+name+' · '+s.count+' carriers</title>'+branches+
-      '<circle cx="'+x+'" cy="'+y+'" r="10" fill="'+color+'"/><text x="'+tx+'" y="'+(ty+5)+'" text-anchor="middle">'+name+'</text></g>');
-  });
-  let lines='';
-  for(const e of Object.values(graph.edges)){
-    const [a,b]=e.ends.map(([k])=>k),[x,y]=plots[a],[u,v]=plots[b];
-    const close=Math.hypot(u-x,v-y)<=264*Math.sin(Math.PI/order.length)+.01;
-    const bend=close ? .68 : .2;
-    const d=a===b?'M'+x+' '+y+'c-36 -30 36 -30 0 0':'M'+x+' '+y+'Q'+(x+u)*bend+' '+(y+v)*bend+' '+u+' '+v;
-    lines+='<path d="'+d+'" fill="none" stroke="'+([a,b].includes(active)?'#947ac6':'#a9c5c2')+'" stroke-width="'+(1+4*e.n_samples/n)+'"><title>'+
-      esc(e.ends.map(([k,end])=>names[k]+' '+end+'′').join(' — '))+' · '+e.n_samples+' samples</title></path>';
+  el('plot').innerHTML=html+labels.join('')+'<text text-anchor="middle" y="-4">'+fmt(slots)+' placed loci</text><text text-anchor="middle" style="font-size:12px" y="15">'+fmt(arcs.length)+(arcs.length===1?' segment':' segments')+'</text>';
+  el('legend').textContent='Gaps separate segments. Spokes show '+(filtered?'patterns':'alleles')+' on a log scale. Purple lines show observed neighbours. Slots within an interval have no implied order or bp distance. '+fmt(order.length-Object.keys(positions).length)+' loci without a unique placement.';
+}
+function placement(key){
+  const p=positions[key];
+  let heading=multi.has(key)?'Multiple intervals · off ring':'No consensus position · off ring';
+  if(p)heading='Segment '+p.segment+' · '+(p.rank?'anchor '+p.rank+' · '+p.direction:
+    'between '+p.between.map(k=>names[k]).join(' and ')+' · '+p.support+' isolates');
+  const end=([k,side])=>esc(names[k])+' '+side+'′';
+  const rows=[];
+  for(const [a,b,count,accepted] of layout.links){
+    if(a[0]===key||b[0]===key)rows.push('<div>'+end(a)+' ↔ '+end(b)+' · '+count+' isolates · '+(accepted?'consensus':'alternative')+'</div>');
   }
-  el('plot').innerHTML=lines+nodes.join('');
+  for(const [a,b,route,count] of layout.routes){
+    if(a[0]!==key&&b[0]!==key&&!route.some(([k])=>k===key))continue;
+    rows.push('<div>'+end(a)+' / '+(route.map(([k,d])=>k?esc(names[k])+(d===1?'→':'←'):'?').join(' ')||'empty')+' / '+end(b)+' · '+count+' isolates</div>');
+  }
+  return '<b>'+esc(heading)+'</b>'+(rows.length?'<details><summary>Anchor intervals and observed paths</summary><div class="routes note">'+rows.join('')+'</div></details>':'');
 }
 function showSites(detail){
   const msa=detail.alignment;
@@ -134,7 +150,7 @@ function showSites(detail){
     for(const [pos,counts,maf,reason,pid,gaps] of rows){
       if(pid&&!ids.has(pid))ids.set(pid,ids.size+1);
       const b=document.createElement('button');
-      b.textContent='Site '+pos+' · '+counts+(gaps?' · gaps '+gaps:'')+
+      b.textContent='Alignment column '+pos+' · '+counts+(gaps?' · gaps '+gaps:'')+
         (maf?' · MAF '+(100*Number(maf)).toFixed(1)+'%':'')+' · '+(pid?'Pattern '+ids.get(pid):reason.replaceAll('_',' '));
       b.title=pid||reason;
       b.onclick=()=>{
@@ -155,7 +171,7 @@ function showSites(detail){
 function inspect(key,detail){
   if(!key){el('info').textContent='No resolved positions';return}
   const s=stats[key], locus=graph.loci[key];
-  const masked=paged?locus.masked:locus.masked_carriers.length;
+  const masked=locus.masked;
   const neighbours=[];
   for(const e of Object.values(graph.edges)){
     const [a,b]=e.ends.map(x=>x[0]);
@@ -163,19 +179,21 @@ function inspect(key,detail){
   }
   let html='<div class="side"><h2 title="'+esc(key)+'">'+esc(names[key])+' · '+s.count+' / '+n+' carriers</h2><p class="note">'+
     (s.count===n?'Core':'Accessory')+' · '+esc(locus.method.replaceAll('_',' '))+' · '+(s.count-masked)+' callable carriers</p></div>';
+  html+=placement(key);
   if(graph.maf!=null){
-    const retained=locus.retained??detail?.variants.filter(v=>v[4]).length;
+    const retained=locus.retained;
     html+='<div class="numbers"><div><b>'+locus.diversity+'</b>Original alleles</div>'+
       (retained!=null?'<div><b>'+retained+'</b>Retained sites</div>':'')+
       '<div><b>'+locus.patterns+'</b>Patterns</div></div>';
   }
   html+='<h3>Neighbours by sample count</h3>'+(neighbours.length?neighbours.sort((a,b)=>b[1]-a[1]).map(([k,count])=>
     '<button class="chip" data-key="'+esc(k)+'">'+esc(names[k])+' · '+count+'</button>').join(''):'<p class="note">No verified neighbours</p>');
-  if(paged&&!detail){
+  if(!detail){
     el('info').innerHTML=html+'<p class="note" id="status">Loading sequence details…</p>';
     return;
   }
-  if(paged)s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
+  html+='<div class="side"><div class="row"><h3>Isolate coordinates</h3><select id="sample" aria-label="Carrier sample"></select></div><div id="coords" class="note"></div></div>';
+  s.alleles=new Map(detail.alleles.map(([a,ids])=>[a,new Set(ids.map(i=>graph.samples[i]))]));
   if(graph.maf!=null){
     html+='<div class="row side"><h3>'+detail.variants.length+' variable sites</h3><label><input type="checkbox" id="excluded"> Show excluded</label></div>'+
       '<div id="columns"></div><div id="bases"></div>';
@@ -183,47 +201,74 @@ function inspect(key,detail){
   html+='<details><summary>Full sequence alleles</summary>';
   let ai=0;
   for(const [aid,samples] of s.alleles){
-    const dna=paged?detail.alleles[ai++][2]:graph.sequences[graph.alleles[aid].sequence];
+    const dna=detail.alleles[ai++][2];
     html+='<details><summary><code>'+aid.slice(0,10)+'</code> &nbsp; '+samples.size+' / '+s.count+'</summary><code>'+esc(dna)+'</code><p class="note">'+esc([...samples].join(', '))+'</p></details><div class="bar"><div class="fill" style="width:'+100*samples.size/s.count+'%"></div></div>';
   }
   html+='</details>';
-  const links=paged?detail.markers:Object.values(graph.markers).filter(m=>m.locus===key);
+  const links=detail.markers;
   if(links.length)html+='<div class="side"><h3>Unitig links</h3>'+links.map(m=>'<span class="chip">'+esc(m.unitig)+' · '+m.alleles.length+' allele'+(m.alleles.length===1?'':'s')+'</span>').join('')+'</div>';
   el('info').innerHTML=html+'<p class="note">A zero means no assigned detection. Counts include each sample once per allele.</p>';
+  for(const i of detail.carriers)el('sample').add(new Option(graph.samples[i],i));
+  el('sample').onchange=()=>load('u'+el('sample').value,'coords');
+  if(detail.carriers.length)el('sample').onchange();
   if(graph.maf!=null)showSites(detail);
 }
+const locationText=([contig,start,end,strand,id])=>esc(contig)+' · '+fmt(start)+'–'+fmt(end)+' bp ('+esc(strand)+') · '+esc(id);
 function receivePart(name,data){
   const key=el('choice').value;
-  if(graph.loci[key]?.part===name)inspect(key,data);
+  if(graph.loci[key]?.part===name){inspect(key,data);return}
+  if(el('sample')&&name==='u'+el('sample').value){
+    el('coords').innerHTML=(data.coords[key]||[]).map((r,i)=>'<div>Copy '+(i+1)+' · '+locationText(r)+' · '+esc(r[5]?.slice(0,10)||'allele unresolved')+'</div>').join('');
+  }
+  if(el('unknown').open&&name==='u'+el('isolate').value){
+    el('records').innerHTML='<b>Unresolved CDSs · '+data.unknown.length+'</b>'+
+      data.unknown.map(r=>'<div>'+esc(r[5]||'No family')+' · '+locationText(r)+' · '+esc(r[6].join(', '))+'</div>').join('')+
+      '<b>Unplaced Panaroo records · '+data.unplaced.length+'</b>'+data.unplaced.map(([id,f,r])=>'<div>'+esc([id,...f,r].join(' · '))+'</div>').join('');
+  }
 }
+function load(name,target){
+  const box=el(target);
+  box.textContent='Loading…';
+  if(graph.embedded[name]){receivePart(name,graph.embedded[name]);return}
+  const script=document.createElement('script');
+  script.src=encodeURIComponent(graph.folder)+'/'+name+'.js';
+  script.onerror=()=>{box.textContent='Keep '+graph.folder+'/ beside this HTML file for details.';script.remove()};
+  script.onload=()=>script.remove();
+  document.head.append(script);
+}
+graph.samples.forEach((s,i)=>el('isolate').add(new Option(s,i)));
+el('isolate').onchange=()=>load('u'+el('isolate').value,'records');
+el('unknown').ontoggle=()=>{if(el('unknown').open)el('isolate').onchange()};
+el('scope').onchange=()=>{choices();draw(el('choice').value)};
 function draw(key){
+  if(key&&el('scope').value!=='all'&&el('scope').value!==category(key)){el('scope').value='all';choices()}
+  if(el('segment').value!=='all'&&Number(el('segment').value)!==positions[key]?.segment)el('segment').value='all';
   el('choice').value=key;
   ring(key);
   el('info').scrollTop=0;
   inspect(key);
-  if(!paged||!key)return;
-  const script=document.createElement('script');
-  script.src=encodeURIComponent(graph.folder)+'/'+graph.loci[key].part+'.js';
-  script.onerror=()=>{
-    if(el('choice').value===key&&el('status'))el('status').textContent='For site and sequence details, keep '+graph.folder+'/ beside this HTML file.';
-    script.remove();
-  };
-  script.onload=()=>script.remove();
-  document.head.append(script);
+  if(key)load(graph.loci[key].part,'status');
 }
 document.addEventListener('click',e=>{const item=e.target.closest('[data-key]');if(item)draw(item.dataset.key)});
 el('plot').onkeydown=e=>{if(['Enter',' '].includes(e.key)&&e.target.dataset.key){e.preventDefault();draw(e.target.dataset.key)}};
+el('segment').onchange=()=>{
+  const number=Number(el('segment').value);
+  if(number)draw(layout.arcs[number-1][0][0]);else ring(el('choice').value);
+};
 el('choice').onchange=e=>draw(e.target.value);
 el('mode').hidden=graph.maf==null;
 el('mode').onchange=()=>ring(el('choice').value);
 el('plot').onclick=e=>{
-  if(order.length<=32)return;
-  const plot=el('plot');
-  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(plot.getScreenCTM().inverse());
+  if(e.target.closest('[data-key]'))return;
+  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(el('plot').getScreenCTM().inverse());
   if(Math.hypot(p.x,p.y)<120)return;
-  const index=Math.round(Math.atan2(p.x,-p.y)*order.length/(2*Math.PI));
-  draw(order[(index+order.length)%order.length]);
+  const angle=Math.atan2(p.x,-p.y);
+  let best=step*.51,key;
+  for(const [a,k] of angles){
+    const d=Math.acos(Math.min(1,Math.cos(a-angle)));
+    if(d<best){best=d;key=k}
+  }
+  if(key)draw(key);
 };
-const connected=new Set(Object.values(graph.edges).flatMap(e=>e.ends.map(end=>end[0])));
-draw(order.find(k=>graph.loci[k].patterns>0&&connected.has(k))||order.find(k=>graph.loci[k].patterns>0)||order.find(k=>(graph.loci[k].diversity??stats[k].alleles.size)>1&&stats[k].count===n)||order[0]);
+draw(order.find(k=>positions[k]&&graph.loci[k].patterns>0)||angles[0]?.[1]||order[0]);
 </script></html>

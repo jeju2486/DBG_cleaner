@@ -261,7 +261,7 @@ def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, ch
     print("Summary:", out / "graph" / "summary.json")
 
     preview_key = signature(analysis_key, state.stages["analysis"]["files"],
-                            sources=["preview.py", "viewer.html"])
+                            sources=["preview.py", "layout.py", "viewer.html"])
     if args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1":
         if not state.matches("preview", preview_key):
             print("Writing cohort preview", flush=True)

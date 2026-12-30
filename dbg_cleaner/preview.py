@@ -5,6 +5,7 @@ import json
 from collections import defaultdict
 from itertools import groupby
 from pathlib import Path
+from .layout import backbone
 
 
 def write_html(graph, output):
@@ -17,21 +18,33 @@ def write_html(graph, output):
 
 
 def render(dataset, output):
-    write_html(json.loads((dataset / "graph.json").read_text(encoding="utf8")), output)
+    render_cohort(json.loads((dataset / "graph.json").read_text(encoding="utf8")), output, inline=True)
 
 
-def render_cohort(graph, output, analysis_root=None):
+def render_cohort(graph, output, analysis_root=None, inline=False):
     """Write a compact offline index and load allele details on demand."""
+    if output.exists():
+        raise FileExistsError(f"Choose a new preview filename: {output}")
     folder = output.with_name(output.stem + "_data")
-    folder.mkdir()
+    embedded = {}
+    if not inline:
+        folder.mkdir()
 
     def part(name, data):
+        if inline:
+            embedded[name] = data
+            return
         with (folder / (name + ".js")).open("x", encoding="utf8") as stream:
             stream.write("receivePart(" + json.dumps(name) + ",")
             json.dump(data, stream, separators=(",", ":"))
             stream.write(");\n")
 
-    order = {}
+    layout = backbone(graph)
+    order = sorted(graph["loci"], key=lambda k: (graph["loci"][k]["family"], k))
+    missing = defaultdict(list)
+    for r in graph["unplaced"]:
+        missing[r["sample"]].append([r["token"], r["families"], r["reason"]])
+    indices = {s: i for i, s in enumerate(graph["samples"])}
     carriers = defaultdict(lambda: defaultdict(set))
     markers = defaultdict(list)
     unresolved = 0
@@ -39,15 +52,19 @@ def render_cohort(graph, output, analysis_root=None):
         markers[marker["locus"]].append(marker)
     for i, (sample, paths) in enumerate(groupby(graph["paths"], lambda p: p["sample"])):
         assert graph["samples"][i] == sample
+        coords, unknown = defaultdict(list), []
         for p in paths:
             for g in p["occurrences"]:
                 key = g["locus"]
+                row = [p["contig"], g["start"], g["end"], g["strand"], g["feature"]]
                 if key:
-                    order[key] = None
+                    coords[key].append(row + [g["allele"]])
                     if g["allele"]:
                         carriers[key][g["allele"]].add(i)
                 elif g["kind"] == "CDS":
                     unresolved += 1
+                    unknown.append(row + [g["family"], g["flags"]])
+        part(f"u{i}", dict(coords=coords, unknown=unknown, unplaced=missing[sample]))
 
     loci = {}
     sites = defaultdict(list)
@@ -64,24 +81,20 @@ def render_cohort(graph, output, analysis_root=None):
         alleles = carriers.pop(key, {})
         loci[key] = dict(family=locus["family"], method=locus["method"], count=len(locus["copies"]),
                          masked=len(locus["masked_carriers"]), diversity=len(alleles), part=f"l{i}")
-        if len(order) <= 32:
-            loci[key]["counts"] = [len(ids) for ids in alleles.values()]
         variants = sites.pop(key, [])
         loci[key]["patterns"] = len({s[4] for s in variants if s[4]})
         loci[key]["retained"] = sum(bool(s[4]) for s in variants)
         alignment = None
         if variants:
             alignment = json.loads((analysis_root / "alignments" / (key + ".json")).read_bytes())
-        if len(order) <= 32:
-            loci[key]["pattern_counts"] = list({s[4]: min(int(v.split(":")[1]) for v in s[1].split())
-                                                  for s in variants if s[4]}.values())
-        part(f"l{i}", dict(masked=locus["masked_carriers"], markers=markers.get(key, []),
+        part(f"l{i}", dict(carriers=sorted(indices[s] for s in locus["copies"]),
+                           masked=locus["masked_carriers"], markers=markers.get(key, []),
                            variants=variants, alignment=alignment,
                            alleles=[[a, sorted(indices), graph["sequences"][graph["alleles"][a]["sequence"]]]
                                     for a, indices in alleles.items()]))
     edges = {k: dict(ends=e["ends"], n_samples=e["n_samples"]) for k, e in graph["edges"].items()}
     write_html(dict(schema=graph["schema"], samples=graph["samples"], loci=loci, edges=edges,
-                    folder=folder.name, maf=maf, paths=[], sequences={}, unresolved=unresolved,
+                    folder=folder.name, embedded=embedded, layout=layout, maf=maf, paths=[], sequences={}, unresolved=unresolved,
                     unplacedCount=len(graph["unplaced"])), output)
 
 
@@ -89,5 +102,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--cohort", action="store_true", help="Use an existing run with graph/ and analysis/")
     args = parser.parse_args()
-    render(args.dataset, args.output)
+    if args.cohort:
+        with (args.dataset / "graph" / "graph.json").open(encoding="utf8") as stream:
+            render_cohort(json.load(stream), args.output, args.dataset)
+    else:
+        render(args.dataset, args.output)

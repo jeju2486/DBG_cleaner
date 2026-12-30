@@ -9,6 +9,7 @@ from pathlib import Path
 
 from dbg_cleaner.__main__ import run
 from dbg_cleaner.graph import assign
+from dbg_cleaner.layout import backbone
 from dbg_cleaner.runner import prepare
 from dbg_cleaner.inputs import manifest
 from dbg_cleaner.synthetic import generate, RELOCATIONS
@@ -251,6 +252,14 @@ class Synthetic(unittest.TestCase):
         audit = self.graph["anchoring"]
         self.assertEqual([sorted(r["demoted"]) for r in audit["rounds"]], [["X"], ["F"], []])
         self.assertEqual(audit["retained"], list("ABCDE"))
+        view = backbone(self.graph)
+        self.assertEqual(view, backbone(dict(self.graph, paths=self.graph["paths"][::-1],
+                                             samples=self.graph["samples"][::-1])))
+        self.assertEqual(len(view["arcs"]), 1)
+        self.assertEqual(len(view["positions"]), 10)
+        self.assertEqual(len(view["links"]), 4)  # no artificial end-to-start link
+        self.assertTrue(any(len(path) == 2 and support == 2
+                            for a, b, path, support in view["routes"]))
         calls = self.matrix("carriage")
         for family, expected in {
             "F": [{"first", "second"}, {"third", "reverse"}],

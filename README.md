@@ -31,10 +31,30 @@ THREADS=24 dbg-cleaner-run saureus all
 The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
 The HTML alone shows gene neighbourhoods and a summary for each locus.
-Keep the overview_data/ folder beside it to load sequences and site details.
+Keep the overview_data/ folder beside it to load coordinates, sequences and site details.
 Core means detected in every sample. Accessory covers the remaining assigned
-loci, including those with potentially missed detections. For more than 32 loci
-the ring summarises diversity and shows the selected locus's edges.
+loci, including those with potentially missed detections.
+
+The consensus ring shows relative order, with breaks between segments. A link
+requires at least two distinct isolates and a strict majority of observed
+traversals at each facing anchor end. The ring never establishes circularity
+or base-pair distance. Purple links show directly observed neighbours.
+Loci observed in a single supported interval have slots there. The most
+supported routes determine display order first. Slots from alternative paths
+do not imply that these genes occur together. Inspect the interval details
+for observed paths and isolate counts. A question mark marks an unresolved
+intervening gene. Use the placement filter to inspect loci off the ring.
+Select a carrier to see original contig coordinates (one-based, inclusive)
+and strand. Unresolved CDSs and unplaced records are listed separately.
+
+Generate a separate viewer from an existing cohort run without rerunning
+the analysis. Choose a fresh output name. This loads the full graph into RAM.
+
+```sh
+python -m dbg_cleaner.preview RUN RUN/consensus.html --cohort
+```
+
+Keep `consensus.html` and `consensus_data/` together.
 Switch between retained patterns and original alleles. Select a locus and
 click a site to highlight the aligned bases. Show excluded sites to inspect
 filter decisions. The alignment lists each distinct callable allele once,

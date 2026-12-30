@@ -16,7 +16,7 @@ PRODUCTS = {
     "alignments": r"alignments/(metadata\.json|alignment_index\.tsv|L[0-9a-f]{24}\.json)",
     "analysis": r"analysis/(settings\.json|(variants|patterns|pattern_masks|pattern_sources|locus_summary|sensitivity)\.tsv)",
     "summary": r"graph/summary\.json|run\.log",
-    "preview": r"overview\.html|overview_data/l[0-9]+\.js",
+    "preview": r"overview\.html|overview_data/[lu][0-9]+\.js",
 }
 DEPENDENTS = {
     "graph": ("alignments", "analysis", "summary", "preview"),
