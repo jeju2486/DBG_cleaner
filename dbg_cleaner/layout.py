@@ -85,7 +85,7 @@ def backbone(graph):
             key, entry = links[exit_end]
         if len(chain) > 1:
             chains.append(chain)
-    positions, intervals, arcs, widths = {}, {}, [], []
+    positions, intervals, arcs, widths, cycles = {}, {}, [], [], []
     for number, chain in enumerate(sorted(chains, key=lambda x: (-len(x), x)), 1):
         arc = []
         # Open chains include the two terminal half genes. A cycle already
@@ -103,6 +103,7 @@ def backbone(graph):
                 intervals[site] = (number, key, next_end[0], arc[-1], span)
                 centre += span
         arcs.append(arc)
+        cycles.append(cycle)
         widths.append(centre if cycle else centre + positions[key]["length"] / 2)
     for key, sites in sorted(contexts.items()):
         if len(sites) != 1:
@@ -132,11 +133,11 @@ def backbone(graph):
     for _, _, _, slot, _ in intervals.values():
         slot[1:] = sorted(slot[1:], key=lambda k: positions[k]["centre"])
     # Put a cycle's display seam between loci, never through its first anchor.
-    for arc, width in zip(arcs, widths):
-        if positions[arc[0][0]]["centre"] == 0:
+    for arc, width, cycle in zip(arcs, widths, cycles):
+        if cycle:
             shift = (width - positions[arc[-1][-1]]["centre"]) / 2
             for slot in arc:
                 for key in slot:
                     positions[key]["centre"] += shift
-    return dict(arcs=arcs, widths=widths, positions=positions, links=evidence, routes=alternatives,
+    return dict(arcs=arcs, widths=widths, cycles=cycles, positions=positions, links=evidence, routes=alternatives,
                 ambiguous=sorted(k for k, sites in contexts.items() if len(sites) > 1))

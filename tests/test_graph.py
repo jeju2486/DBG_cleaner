@@ -9,9 +9,10 @@ from pathlib import Path
 
 from dbg_cleaner.__main__ import run
 from dbg_cleaner.graph import assign
+from dbg_cleaner.inputs import manifest, rc
 from dbg_cleaner.layout import backbone
+from dbg_cleaner.reference import project
 from dbg_cleaner.runner import prepare
-from dbg_cleaner.inputs import manifest
 from dbg_cleaner.synthetic import generate, RELOCATIONS
 
 
@@ -262,6 +263,14 @@ class Synthetic(unittest.TestCase):
         centres = [view["positions"][self.ids[f]]["centre"] for f in "ABCDE"]
         self.assertEqual(centres, [6, 20, 48, 65, 79])
         self.assertEqual(view["widths"], [85])
+        # Rotate a reversed chromosome through A. Shared F/X sequences
+        # identify no individual copy, but their two flanks locate them.
+        dna = rc((self.data / "first.fa").read_text().splitlines()[1])
+        ref = project(self.graph, view, ("toy", dna[-7:] + dna[:-7]))
+        a = ref["positions"][self.ids["A"]]
+        self.assertEqual((a["start"], a["end"], a["strand"]), (97, 5, "-"))
+        self.assertEqual(Counter(p["method"] for p in ref["positions"].values()),
+                         {"exact": 5, "between": 5})
         self.assertEqual(len(view["links"]), 4)  # no artificial end-to-start link
         self.assertTrue(any(len(path) == 2 and support == 2
                             for a, b, path, support in view["routes"]))

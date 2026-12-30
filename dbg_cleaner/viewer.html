@@ -20,6 +20,8 @@ label{display:block;margin:18px 0 6px;font-size:14px}
 #stats b{font-size:22px}
 #coords{margin:8px 0}
 #status{font-size:14px;color:#555}
+#axis{margin-bottom:22px}
+#location{margin-top:12px}
 #export{margin-top:26px}
 @media(max-width:800px){body{padding:12px}main{grid-template-columns:1fr;gap:10px}aside{padding:0 12px 18px}}
 </style>
@@ -28,12 +30,17 @@ label{display:block;margin:18px 0 6px;font-size:14px}
  width="1060" height="1060" font-family="Arial, sans-serif" fill="#141414"
  role="img" aria-label="Gene carriage and variation in consensus order" style="height:auto"></svg>
 <aside>
+<select id="axis" aria-label="Coordinate system" hidden>
+<option value="reference">Reference chromosome</option>
+<option value="consensus">Consensus order</option>
+</select>
 <h1>Inspect a locus</h1>
 <input type="search" id="search" placeholder="Find a gene" aria-label="Find a gene">
 <select id="choice" aria-label="Locus"></select>
 <div id="info" aria-live="polite">
 <h2 id="gene"></h2>
 <div id="stats"></div>
+<div id="location"></div>
 <label for="sample">Isolate</label>
 <select id="sample"></select>
 <div id="coords"></div>
@@ -47,6 +54,12 @@ const graph=/*GRAPH_DATA*/;
 const el=id=>document.getElementById(id);
 const plot=el('plot'), choice=el('choice'), sample=el('sample');
 const keys=Object.keys(graph.loci), ambiguous=new Set(graph.ambiguous);
+const ref=graph.reference, axis=el('axis');
+const usingRef=()=>ref && axis.value==='reference';
+const refAmbiguous=new Set(ref?.ambiguous);
+const referenceArc=ref?Object.entries(ref.positions).map(([key,p])=>[key,p.centre,p.length])
+  .sort((a,b)=>a[1]-b[1]):[];
+axis.hidden=!ref;
 const placed=new Map(), bands=[];
 const red='#bc1a2c', blue='#185fa3', black='#141414';
 const tau=2*Math.PI;
@@ -69,11 +82,13 @@ for(const key of keys){
 
 // One angular scale for all chains. Leave their ends visibly disconnected.
 function place(){
-  const notch=tau*23/360, gap=Math.min(.059,tau*.08/graph.arcs.length);
-  const scale=(tau-notch-gap*(graph.arcs.length-1))/graph.widths.reduce((a,b)=>a+b,0);
+  const arcs=usingRef()?[referenceArc]:graph.arcs;
+  const widths=usingRef()?[ref.length]:graph.widths;
+  const notch=tau*23/360, gap=Math.min(.059,tau*.08/arcs.length);
+  const scale=(tau-notch-gap*(arcs.length-1))/widths.reduce((a,b)=>a+b,0);
   let start=notch/2;
-  graph.arcs.forEach((arc,i)=>{
-    const end=start+graph.widths[i]*scale;
+  arcs.forEach((arc,i)=>{
+    const end=start+widths[i]*scale;
     const points=[];
     for(const [key,centre,length] of arc){
       const angle=start+centre*scale;
@@ -128,17 +143,37 @@ const xy=(r,a)=>(r*Math.sin(a)).toFixed(4)+','+(-r*Math.cos(a)).toFixed(4);
 function arc(r,a,b){
   return 'A'+r+','+r+' 0 '+(Math.abs(b-a)>Math.PI?1:0)+' '+(b>a?1:0)+' '+xy(r,b);
 }
+function referenceAxis(){
+  const {start,end}=bands[0];
+  const unit=ref.length>=1000000?1000000:ref.length>=1000?1000:1;
+  const step=Math.max(1,unit===1000000 && ref.length<=6000000?100000:
+    10**Math.floor(Math.log10(ref.length/10)));
+  const ticks=['<g font-size="17" text-anchor="middle">'];
+  for(let bp=0;bp<ref.length;bp+=step){
+    const angle=start+(end-start)*bp/ref.length;
+    const major=(bp/step)%5===0;
+    ticks.push('<path stroke="black" stroke-width="1.5" d="M'+xy(191,angle)+'L'+xy(major?179:185,angle)+'"/>');
+    if(major)ticks.push('<text transform="translate('+xy(162,angle)+')" y="6">'+bp/unit+'</text>');
+  }
+  ticks.push('<text id="ref-name" y="94" font-size="17"></text></g>');
+  return {svg:ticks.join(''),unit:unit===1?'bp':unit===1000?'kb':'Mb'};
+}
 function draw(){
-  if(!graph.arcs.length){
-    plot.innerHTML='<text text-anchor="middle" font-size="32">No supported locus order</text>';
-    el('export').disabled=true;
+  placed.clear();
+  bands.length=0;
+  plot.setAttribute('aria-label',usingRef()?'Gene carriage and variation on '+ref.name:'Gene carriage and variation in consensus order');
+  el('export').disabled=!(usingRef()?referenceArc.length:graph.arcs.length);
+  if(el('export').disabled){
+    plot.innerHTML='<text text-anchor="middle" font-size="32">'+
+      (usingRef()?'No supported reference positions':'No supported locus order')+'</text>';
     return;
   }
   place();
   const rows=tracks();
   const svg=['<title>Gene carriage and variation</title>',
     '<desc>'+placed.size+' of '+keys.length+' loci across '+graph.samples.length+
-    ' isolates. Spacing estimates relative distances from observed anchor intervals.'+
+    ' isolates. '+(usingRef()?'Chromosome positions include inferred neighbourhoods.':
+      'Spacing estimates relative distances from observed anchor intervals.')+
     (hasSites?' SNP heights use log(1 + count). MAF threshold '+graph.maf+'.':'')+
     (hasProfiles?' Alleles are retained SNP profiles.':'')+'</desc>',
     '<rect x="-530" y="-530" width="1060" height="1060" fill="white"/>'];
@@ -162,10 +197,21 @@ function draw(){
     }
     const y=(i-(rows.length-1)/2)*51;
     svg.push('<path d="'+bars.join('')+'"/>',
+      '<g transform="scale('+(usingRef() ? .79 : 1)+')">',
       '<rect x="-140" y="'+(y-3.5)+'" width="30" height="7"/>',
-      '<text x="-95" y="'+(y+8.7)+'" font-size="25">'+label+'</text></g>');
+      '<text x="-95" y="'+(y+8.7)+'" font-size="25">'+label+'</text></g></g>');
   });
+  const ruler=usingRef()?referenceAxis():null;
+  if(ruler)svg.push(ruler.svg);
   plot.innerHTML=svg.join('')+'<g id="selection"></g>';
+  if(ruler){
+    const label=el('ref-name');
+    label.textContent=ref.name+' ('+ruler.unit+')';
+    if(label.getComputedTextLength()>210){
+      label.setAttribute('textLength','210');
+      label.setAttribute('lengthAdjust','spacingAndGlyphs');
+    }
+  }
 }
 
 let active=null, coordinates=[];
@@ -189,6 +235,14 @@ sample.onchange=showCoordinate;
 function receivePart(name,rows){
   if(graph.loci[active]?.part===name)showRows(rows);
 }
+function locationLabel(key){
+  const p=ref.positions[key];
+  if(!p)return '';
+  if(p.method==='exact')return 'Reference · '+fmt(p.start)+'–'+fmt(p.end)+' bp ('+p.strand+')';
+  if(p.method==='near')return 'Approximate · near '+names.get(p.anchor)+' (one flank)';
+  return 'Inferred · between '+names.get(p.left)+' and '+names.get(p.right)+
+    ' (≈'+fmt(Math.floor(p.centre)+1)+' bp)';
+}
 function inspect(key){
   active=key;
   el('info').hidden=!key;
@@ -205,7 +259,10 @@ function inspect(key){
   el('gene').textContent=names.get(key);
   el('stats').innerHTML='<span style="color:'+red+'">'+alleleName+' <b>'+fmt(locus[alleleField])+'</b></span>'+
     (hasSites?'<span style="color:'+blue+'">SNPs <b>'+fmt(locus.retained)+'</b></span>':'');
-  el('status').textContent=position?'':ambiguous.has(key)?'Multiple possible positions':'No shared position';
+  el('location').textContent=usingRef()?locationLabel(key):'';
+  const uncertain=usingRef()?refAmbiguous:ambiguous;
+  el('status').textContent=position?'':uncertain.has(key)?'Multiple possible positions':
+    usingRef()?'No supported reference position':'No shared position';
   const rows=graph.embedded[locus.part];
   showRows(rows||(locus.first?[locus.first]:[]));
   if(!rows && locus.multiple){
@@ -231,6 +288,7 @@ function choices(preferred){
 }
 el('search').oninput=()=>choices();
 choice.onchange=()=>inspect(choice.value);
+axis.onchange=()=>{draw();inspect(active);};
 plot.onclick=event=>{
   const {x,y}=new DOMPoint(event.clientX,event.clientY).matrixTransform(plot.getScreenCTM().inverse());
   const radius=Math.hypot(x,y);

@@ -5,6 +5,7 @@ import json
 from collections import defaultdict
 from pathlib import Path
 from .layout import backbone
+from .reference import project, read_reference
 
 
 def write_html(graph, output):
@@ -16,11 +17,12 @@ def write_html(graph, output):
         stream.write(template.replace("/*GRAPH_DATA*/", payload))
 
 
-def render(dataset, output):
-    render_cohort(json.loads((dataset / "graph.json").read_text(encoding="utf8")), output, inline=True)
+def render(dataset, output, reference=None):
+    render_cohort(json.loads((dataset / "graph.json").read_text(encoding="utf8")), output,
+                  inline=True, reference=reference)
 
 
-def render_cohort(graph, output, analysis_root=None, inline=False):
+def render_cohort(graph, output, analysis_root=None, inline=False, reference=None):
     """Write a compact offline index and load isolate coordinates on demand."""
     if output.exists():
         raise FileExistsError(f"Choose a new preview filename: {output}")
@@ -39,6 +41,7 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
             stream.write(");\n")
 
     layout = backbone(graph)
+    projection = project(graph, layout, reference) if reference else None
     order = sorted(graph["loci"], key=lambda k: (graph["loci"][k]["family"], k))
     indices = {s: i for i, s in enumerate(graph["samples"])}
     coords = defaultdict(list)
@@ -78,7 +81,7 @@ def render_cohort(graph, output, analysis_root=None, inline=False):
              for slot in arc for key in slot] for arc in layout["arcs"]]
     write_html(dict(schema=graph["schema"], samples=graph["samples"], loci=loci,
                     folder=folder.name, embedded=embedded, arcs=arcs, widths=layout["widths"],
-                    ambiguous=layout["ambiguous"], maf=maf), output)
+                    ambiguous=layout["ambiguous"], reference=projection, maf=maf), output)
 
 
 if __name__ == "__main__":
@@ -86,9 +89,11 @@ if __name__ == "__main__":
     parser.add_argument("dataset", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--cohort", action="store_true", help="Use an existing run with graph/ and analysis/")
+    parser.add_argument("--reference", type=Path, help="Local single chromosome FASTA")
     args = parser.parse_args()
+    reference = read_reference(args.reference) if args.reference else None
     if args.cohort:
         with (args.dataset / "graph" / "graph.json").open(encoding="utf8") as stream:
-            render_cohort(json.load(stream), args.output, args.dataset)
+            render_cohort(json.load(stream), args.output, args.dataset, reference=reference)
     else:
-        render(args.dataset, args.output)
+        render(args.dataset, args.output, reference=reference)

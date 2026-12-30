@@ -13,6 +13,7 @@ from time import perf_counter
 from .__main__ import build_graph
 from .alignment import cache
 from .preview import render_cohort
+from .reference import resolve_reference
 from .rerun import Run, digest, exclusive, signature
 from .inputs import check_sample, has_embedded_fasta, manifest, reader
 from .parallel import add_threads, ordered_jobs
@@ -138,6 +139,10 @@ def dataset(args, root, state):
     species = args.species
     demo = species == "demo"
     out = state.root if state else None
+    reference = None
+    if args.reference:
+        ref_path, reference = resolve_reference(args.reference, species, root)
+        print("Reference chromosome:", ref_path, flush=True)
 
     base = root / f"panaroo_{species}_output"
     gffs = option("GFF_DIR") or (base / "bakta" if (base / "bakta").is_dir() else base / "panaroo_gff")
@@ -179,6 +184,8 @@ def dataset(args, root, state):
         extras = [pan / "gene_presence_absence.csv", pan / "gene_data.csv", units, positions, anchors]
         files.update(p for p in extras if p and p.exists())
         state.protected = {p.resolve() for p in [*files, *msa_files, manifest_path]}
+        if reference:
+            state.protected.add(ref_path.resolve())
         if supplied and supplied.resolve() == out / "manifest.tsv":
             # A previously generated manifest explicitly supplied as input is now user-owned.
             state.stages.pop("manifest", None)
@@ -201,10 +208,12 @@ def dataset(args, root, state):
                 state.publish("manifest", key, Path(tmp))
         elif "manifest" in state.stages:
             state.discard("manifest")
-    pipeline(state, args, graph_key, samples, pan, units, positions, anchors, bool(checked), msa, msa_files)
+    pipeline(state, args, graph_key, samples, pan, units, positions, anchors, bool(checked), msa, msa_files,
+             reference)
 
 
-def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, checked, msa, msa_files):
+def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, checked, msa, msa_files,
+             reference=None):
     import pymafft
 
     out = state.root
@@ -261,13 +270,13 @@ def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, ch
     print(report)
     print("Summary:", out / "graph" / "summary.json")
 
-    preview_key = signature(analysis_key, state.stages["analysis"]["files"],
-                            sources=["preview.py", "layout.py", "viewer.html"])
-    if args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1":
+    preview_key = signature(analysis_key, state.stages["analysis"]["files"], reference,
+                            sources=["preview.py", "layout.py", "reference.py", "viewer.html"])
+    if reference or args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1":
         if not state.matches("preview", preview_key):
             print("Writing cohort preview", flush=True)
             with TemporaryDirectory(dir=out) as tmp:
-                render_cohort(load_graph(), Path(tmp) / "overview.html", out)
+                render_cohort(load_graph(), Path(tmp) / "overview.html", out, reference=reference)
                 state.publish("preview", preview_key, Path(tmp))
         print("Preview:", out / "overview.html")
     elif "preview" in state.stages and state.stages["preview"]["key"] != preview_key:
@@ -289,6 +298,9 @@ def main():
     policy.add_argument("--re-run", action="store_true", help="Reuse verified compatible stages")
     thresholds(parser)
     parser.add_argument("--msa-dir", type=Path, help="Existing per-family alignments")
+    parser.add_argument("--reference", nargs="?", const="auto", metavar="FASTA",
+                        help="Show reference coordinates. Download the species chromosome to "
+                             "ROOT/assemblies/reference or supply a single chromosome FASTA.")
     markers = parser.add_mutually_exclusive_group()
     markers.add_argument("--with-unitigs", action="store_true",
                          help="Map markers using UNITIGS or the default dataset catalogue")

@@ -31,6 +31,58 @@ THREADS=24 dbg-cleaner-run saureus all
 The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
 
+### Optional reference chromosome
+
+Place `scripts/zoo-ardbeg/run_dbg_cleaner.sh` under the same path in your
+KOVAR directory. The wrapper derives `ROOT` from that location. The installed
+`dbg-cleaner-run` command uses the working directory unless you set `ROOT`.
+Use your existing dataset name so that the input and output paths stay the same.
+
+```sh
+THREADS=24 bash ./scripts/zoo-ardbeg/run_dbg_cleaner.sh saureus all --re-run --reference
+THREADS=24 dbg-cleaner-run neisseria_gonorrhoeae all --re-run --reference
+THREADS=24 dbg-cleaner-run klebsiella all --re-run --reference
+```
+
+Bare `--reference` downloads the selected chromosome from NCBI once.
+The runner verifies the accession and length before caching the FASTA at
+`$ROOT/assemblies/reference/<accession>.fna`. The cache survives clean builds.
+
+| Dataset names | Strain | Chromosome |
+|---|---|---|
+| `saureus`, `staphylococcus_aureus` | NCTC 8325 | [NC_007795.1](https://www.ncbi.nlm.nih.gov/nuccore/NC_007795.1) |
+| `neisseria`, `neisseria_gonorrhoeae` | FA 1090 | [NC_002946.2](https://www.ncbi.nlm.nih.gov/nuccore/NC_002946.2) |
+| `klebsiella`, `klebsiella_pneumoniae` | MGH 78578 | [NC_009648.1](https://www.ncbi.nlm.nih.gov/nuccore/NC_009648.1) |
+
+Use `--reference /path/to/chromosome.fna` for an offline or custom reference.
+Supply a single circular chromosome, optionally gzip-compressed. With
+`check`, the runner fetches or verifies the reference and validates inputs.
+With `run` or `all`, the flag enables a preview with a reference ruler.
+With `--re-run`, changing only the reference rebuilds only the preview.
+Omit `--reference` for the original consensus-only view.
+
+To add the reference view to an existing run without invoking the pipeline,
+choose a fresh output filename and an existing FASTA.
+
+```sh
+python -m dbg_cleaner.preview RUN RUN/reference.html --cohort --reference assemblies/reference/NC_007795.1.fna
+```
+
+Use the coordinate selector to switch between the chromosome and consensus
+order. The SVG preserves the selected view. The reference ruler includes
+both exact and inferred positions. Click a locus to check its evidence.
+
+- **Exact** requires a full observed allele matching a unique reference span
+  on either strand. A span shared by different loci cannot identify a copy.
+- **Inferred** uses relative spacing between consecutive matched consensus
+  anchors with consistent orientation and reference order. This estimates
+  the neighbourhood of genes that may be absent from the chromosome.
+- **Near** places an immediate terminal neighbour at its sole flanking anchor.
+  Repeated clicks cycle through coincident loci.
+- Other loci remain searchable. A missing chromosome placement alone cannot
+  establish plasmid origin. Use the original isolate coordinates for exact
+  observations. Reference placement never changes graph or analysis calls.
+
 ### Read and export the figure
 
 Open `overview.html` locally. Read each track outwards from its own zero.
