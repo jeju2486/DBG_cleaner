@@ -31,6 +31,20 @@ THREADS=24 dbg-cleaner-run saureus all
 The `all` stage checks every assembly and annotation, builds the graph and
 matrices, then writes an offline cohort preview. It stops on input errors.
 
+### S. aureus benchmark
+
+```sh
+THREADS=24 bash ./scripts/zoo-ardbeg/run_dbg_cleaner.sh saureus_benchmark all --reference --re-run
+```
+
+This dataset uses `saureus_benchmark/prokka_gffs/` and
+`saureus_benchmark/filtered_fna/` under `ROOT`. The runner preserves Panaroo
+sample IDs and accepts the extra filename suffix `_prokka` when unambiguous.
+It looks for a single `gene_presence_absence.csv` under
+`panaroo_saureus_benchmark_output/`. Set `PANAROO` to the directory containing
+the intended table if there are multiple results. The benchmark shares the
+S. aureus reference cache and writes to `dbg_cleaner_output/saureus_benchmark/`.
+
 ### Optional reference chromosome
 
 Place `scripts/zoo-ardbeg/run_dbg_cleaner.sh` under the same path in your

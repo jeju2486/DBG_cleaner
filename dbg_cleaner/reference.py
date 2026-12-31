@@ -16,7 +16,7 @@ CHROMOSOMES = {
     "klebsiella": ("NC_009648.1", 5315120),
 }
 ALIASES = {
-    "staphylococcus_aureus": "saureus", "s_aureus": "saureus",
+    "staphylococcus_aureus": "saureus", "s_aureus": "saureus", "saureus_benchmark": "saureus",
     "neisseria_gonorrhoeae": "neisseria", "ngonorrhoeae": "neisseria",
     "klebsiella_pneumoniae": "klebsiella", "kpneumoniae": "klebsiella",
 }

@@ -26,7 +26,7 @@ def require(path):
         raise ValueError(f"Missing or empty file: {path}")
 
 
-def index(folder, suffixes):
+def index(folder, suffixes, prokka_ids=None):
     result = {}
     if not folder.is_dir():
         return result
@@ -34,7 +34,11 @@ def index(folder, suffixes):
         name = path.name.removesuffix(".gz")
         for suffix in suffixes:
             if name.endswith(suffix) and path.is_file():
-                result.setdefault(name.removesuffix(suffix), []).append(path.absolute())
+                stem = name.removesuffix(suffix)
+                # Never use one file for both a literal ID and a stripped ID.
+                if prokka_ids and stem not in prokka_ids and stem.removesuffix("_prokka") in prokka_ids:
+                    stem = stem.removesuffix("_prokka")
+                result.setdefault(stem, []).append(path.absolute())
     return result
 
 
@@ -46,7 +50,7 @@ def unique(files, sample, kind):
 
 
 def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positions, output,
-            threads=1, validate=False):
+            threads=1, validate=False, prokka=False):
     """Check inputs and optionally save a manifest inferred from exact sample IDs."""
     family_table = Path(pan) / "gene_presence_absence.csv"
     require(family_table)
@@ -72,7 +76,8 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
             raise ValueError("Cannot infer sample columns. Set MANIFEST to a sample/assembly/gff TSV.")
         print("GFF directory:", gff_dir)
         print("Assembly directory override:" if assemblies else "Assembly fallback:", assemblies or fallback)
-        gffs = index(Path(gff_dir), (".gff3", ".gff"))
+        prokka_ids = set(header[3:]) if prokka else None
+        gffs = index(Path(gff_dir), (".gff3", ".gff"), prokka_ids)
         fastas = None
         samples = {}
         for sample in header[3:]:
@@ -87,7 +92,7 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
                 assembly = local[0]
             else:
                 if fastas is None:
-                    fastas = index(Path(assemblies or fallback), (".fa", ".fna", ".fasta", ".fas"))
+                    fastas = index(Path(assemblies or fallback), (".fa", ".fna", ".fasta", ".fas"), prokka_ids)
                 assembly = unique(fastas, sample, "assembly")
             samples[sample] = assembly, gff, set()
         print("No circular contigs assumed. Use MANIFEST for explicit topology.")
@@ -138,6 +143,7 @@ def execute(args):
 def dataset(args, root, state):
     species = args.species
     demo = species == "demo"
+    benchmark = species == "saureus_benchmark"
     out = state.root if state else None
     reference = None
     if args.reference:
@@ -145,7 +151,13 @@ def dataset(args, root, state):
         print("Reference chromosome:", ref_path, flush=True)
 
     base = root / f"panaroo_{species}_output"
-    gffs = option("GFF_DIR") or (base / "bakta" if (base / "bakta").is_dir() else base / "panaroo_gff")
+    gffs = option("GFF_DIR")
+    assemblies = option("ASSEMBLIES")
+    if benchmark:
+        gffs = gffs or root / species / "prokka_gffs"
+        assemblies = assemblies or root / species / "filtered_fna"
+    else:
+        gffs = gffs or (base / "bakta" if (base / "bakta").is_dir() else base / "panaroo_gff")
     if demo:
         inputs = out / "input"
         key = signature(sources=["synthetic.py"])
@@ -159,7 +171,14 @@ def dataset(args, root, state):
         anchors = positions = None
     else:
         supplied = option("MANIFEST")
-        pan = option("PANAROO") or base / species
+        pan = option("PANAROO")
+        if benchmark and not pan:
+            tables = sorted(base.rglob("gene_presence_absence.csv"))
+            if len(tables) != 1:
+                raise ValueError(f"Found {len(tables)} gene_presence_absence.csv files under {base}. "
+                                 "Set PANAROO to the benchmark directory containing the intended table.")
+            pan = tables[0].parent
+        pan = pan or base / species
         default_units = root / f"pangwes_{species}_output" / species / f"{species}_k61.unitigs"
         anchors, positions = option("ANCHORS"), option("POSITIONS")
     units = args.unitigs
@@ -167,15 +186,15 @@ def dataset(args, root, state):
         override = None if demo else option("UNITIGS")
         units = override if override and override != Path("-") else default_units
 
-    inputs = (pan, units, gffs, option("ASSEMBLIES"), root / "assemblies" / species,
+    inputs = (pan, units, gffs, assemblies, root / "assemblies" / species,
               supplied, anchors, positions)
     if not out:
-        prepare(*inputs, None, args.threads)
+        prepare(*inputs, None, args.threads, prokka=benchmark)
         print("Input paths, sample headings, contig IDs and coordinates checked. No graph built.")
         return
     with TemporaryDirectory(dir=out) as tmp:
         generated = Path(tmp) / "manifest.tsv"
-        samples = prepare(*inputs, generated, args.threads)
+        samples = prepare(*inputs, generated, args.threads, prokka=benchmark)
         manifest_path = supplied or generated
         msa = args.msa_dir or pan / "aligned_gene_sequences"
         msa_files = sorted(p for p in msa.glob("*") if p.is_file() and p.suffix in
