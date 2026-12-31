@@ -49,6 +49,22 @@ def has_embedded_fasta(path):
         return any(line.strip() == "##FASTA" for line in stream)
 
 
+def declared_circles(path):
+    """Read explicit GFF3 topology, never infer it from an out-of-bounds CDS."""
+    circles = set()
+    with reader(path) as stream:
+        for line in stream:
+            if line.startswith("##FASTA"):
+                break
+            if line.startswith("#") or "Is_circular=true" not in line:
+                continue
+            cols = line.rstrip().split("\t")
+            if (len(cols) == 9 and cols[2] == "region" and cols[3] == "1"
+                    and "Is_circular=true" in cols[8].split(";")):
+                circles.add(cols[0])
+    return circles
+
+
 def fasta(path, *, embedded=False):
     records = {}
     with reader(path) as stream:
@@ -111,10 +127,10 @@ def load_sample(sample, assembly, gff, circles):
     genome = fasta(assembly, embedded=assembly == gff)
     if circles - genome.keys():
         raise ValueError(f"{sample}: unknown circular contigs {circles - genome.keys()}")
-    return genome, features(gff, genome, assembly)
+    return genome, features(gff, genome, assembly, circles)
 
 
-def features(path, genome, assembly):
+def features(path, genome, assembly, circles=()):
     result = defaultdict(list)
     counts = Counter()
     with reader(path) as stream:
@@ -127,6 +143,10 @@ def features(path, genome, assembly):
             if len(cols) != 9:
                 raise ValueError(f"{path}:{line_no}: expected 9 GFF3 columns")
             contig, _, kind, start, end, _, strand, phase, raw = cols
+            if kind == "region" and contig in circles and "Is_circular=true" in raw.split(";"):
+                if int(start) != 1 or int(end) != len(genome[contig]):
+                    raise ValueError(f"{path}:{line_no}: circular region for {contig!r} "
+                                     f"disagrees with the FASTA length in {assembly}")
             if kind not in {"CDS", "gap", "assembly_gap"}:
                 continue
             start, end = int(start), int(end)
@@ -134,7 +154,11 @@ def features(path, genome, assembly):
                 examples = list(genome)[:3]
                 raise ValueError(f"{path}:{line_no}: contig {contig!r} missing in {assembly}. "
                                  f"First FASTA IDs: {examples}")
-            if not 1 <= start <= end <= len(genome[contig]):
+            size = len(genome[contig])
+            # A GFF3 origin-spanning feature uses a virtual end past the
+            # last base. Preserve it, but accept at most one revolution.
+            limit = start + size - 1 if contig in circles else size
+            if not (1 <= start <= size and start <= end <= limit):
                 raise ValueError(f"{path}:{line_no}: {contig!r} interval {start}..{end} "
                                  f"outside 1..{len(genome[contig])} in {assembly}")
             attrs = dict(field.split("=", 1) for field in raw.split(";") if "=" in field)

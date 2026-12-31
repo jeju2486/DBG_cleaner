@@ -217,7 +217,10 @@ function draw(){
 let active=null, coordinates=[];
 function showCoordinate(){
   const row=coordinates[sample.selectedIndex];
-  el('coords').textContent=row?row[1]+' · '+fmt(row[2])+'–'+fmt(row[3])+' bp ('+row[4]+')':'No observed coordinates';
+  if(!row){el('coords').textContent='No observed coordinates';return;}
+  const [,contig,start,end,strand,length]=row;
+  const stop=length?fmt(length)+' ↻ 1–'+fmt(end-length):fmt(end);
+  el('coords').textContent=contig+' · '+fmt(start)+'–'+stop+' bp ('+strand+')';
 }
 function showRows(rows){
   coordinates=rows;

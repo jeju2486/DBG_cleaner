@@ -15,7 +15,7 @@ from .alignment import cache
 from .preview import render_cohort
 from .reference import resolve_reference
 from .rerun import Run, digest, exclusive, signature
-from .inputs import check_sample, has_embedded_fasta, manifest, reader
+from .inputs import check_sample, declared_circles, has_embedded_fasta, manifest, reader
 from .parallel import add_threads, ordered_jobs
 from .variation import filter_cache, thresholds, validate
 from .synthetic import generate, RELOCATIONS
@@ -94,8 +94,11 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
                 if fastas is None:
                     fastas = index(Path(assemblies or fallback), (".fa", ".fna", ".fasta", ".fas"), prokka_ids)
                 assembly = unique(fastas, sample, "assembly")
-            samples[sample] = assembly, gff, set()
-        print("No circular contigs assumed. Use MANIFEST for explicit topology.")
+            samples[sample] = assembly, gff, declared_circles(gff) if prokka else set()
+        if prokka:
+            print("Circular contigs declared by GFF:", sum(len(c) for _, _, c in samples.values()))
+        else:
+            print("No circular contigs assumed. Use MANIFEST for explicit topology.")
 
     for assembly, gff, _ in samples.values():
         require(assembly)
@@ -108,8 +111,8 @@ def prepare(pan, units, gff_dir, assemblies, fallback, supplied, anchors, positi
         with Path(output).open("x", encoding="utf8", newline="") as stream:
             writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
             writer.writerow(["sample", "assembly", "gff", "circular"])
-            for name, (assembly, gff, _) in samples.items():
-                writer.writerow([name, assembly, gff, ""])
+            for name, (assembly, gff, circles) in samples.items():
+                writer.writerow([name, assembly, gff, ",".join(sorted(circles))])
     return samples
 
 

@@ -24,6 +24,18 @@ def sequence_index(sequences):
     return intern
 
 
+def slice_span(dna, offset, length):
+    """Read a validated zero-based span, including a possible origin crossing."""
+    if length <= 0:
+        return ""
+    if offset >= len(dna):
+        offset -= len(dna)
+    stop = offset + length
+    if stop <= len(dna):
+        return dna[offset:stop]
+    return dna[offset:] + dna[:stop - len(dna)]
+
+
 def sample_paths(job):
     sample, (assembly, gff, circles), members, data = job
     paths, unplaced, sequences = [], [], {}
@@ -38,7 +50,7 @@ def sample_paths(job):
         for i, g in enumerate(genes):
             g.update(id=identifier("O", sample, contig, i), ordinal=i + 1,
                      family=None, locus=None, allele=None, candidates=[])
-            span = dna[g["start"] - 1:g["end"]]
+            span = slice_span(dna, g["start"] - 1, g["end"] - g["start"] + 1)
             if g["kind"] == "CDS":
                 annotate(g, contig, span, members, data, intern)
                 for token in g["tokens"]:
@@ -52,7 +64,7 @@ def sample_paths(job):
             right = genes[(i + 1) % len(genes)]
             stop = right["start"] - 1
             gap = stop + (len(dna) if wrap else 0) - left["end"]
-            seq = dna[left["end"]:] + dna[:stop] if wrap else dna[left["end"]:stop]
+            seq = slice_span(dna, left["end"], gap)
             path["steps"].append(dict(left=left["id"], right=right["id"], origin=wrap,
                                       gap=gap, sequence=intern(seq), edge=None, interval=None))
     for matches in by_token.values():
@@ -254,7 +266,8 @@ def project(paths, sequences, intern):
                 aid = identifier("A", g["locus"], g["sequence"])
                 g["allele"] = aid
                 alleles[aid] = dict(locus=g["locus"], sequence=g["sequence"])
-        high_water = 0
+        high_water = (max((g["end"] - path["length"] for g in genes), default=0)
+                      if path["circular"] else 0)
         for i, step in enumerate(path["steps"]):
             left, right = genes[i], genes[(i + 1) % len(genes)]
             high_water = max(high_water, left["end"])

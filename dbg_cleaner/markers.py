@@ -56,8 +56,10 @@ def regions(path):
             spans.append((g["end"] + 1, g["end"] + step["gap"], step["interval"], None))
     if path["circular"]:
         n = path["length"]
-        spans += [(a + n, b + n, k, g) for a, b, k, g in spans]
-        spans += [(a - n, b - n, k, g) for a, b, k, g in spans if a <= n < b]
+        # The gap after a wrapping CDS can lie entirely in the second turn.
+        shifted = [(a - n, b - n, k, g) for a, b, k, g in spans if b > n]
+        spans += [(a + n, b + n, k, g) for a, b, k, g in spans if a <= n]
+        spans += shifted
     spans.sort(key=lambda x: x[0])
     starts = [a for a, *_ in spans]
     width = max((b - a + 1 for a, b, *_ in spans), default=0)

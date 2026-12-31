@@ -45,6 +45,14 @@ It looks for a single `gene_presence_absence.csv` under
 the intended table if there are multiple results. The benchmark shares the
 S. aureus reference cache and writes to `dbg_cleaner_output/saureus_benchmark/`.
 
+The benchmark runner records circular contigs from full-length GFF3
+`region` rows with `Is_circular=true` in its generated manifest. It verifies
+the region length against the FASTA. An explicit `MANIFEST` takes precedence.
+On a declared circular contig, a feature can cross the origin once, as
+described in the [NCBI GFF3 specification](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/file-formats/annotation-files/about-ncbi-gff3/).
+The graph retains the extended GFF end coordinate. The viewer shows both
+parts of the interval. Linear contigs still require in-bounds coordinates.
+
 ### Optional reference chromosome
 
 Place `scripts/zoo-ardbeg/run_dbg_cleaner.sh` under the same path in your

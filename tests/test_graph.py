@@ -190,6 +190,33 @@ class Synthetic(unittest.TestCase):
         self.assertTrue(any(h["strand"] == "-" and h["sample"] == "reverse" for h in hits))
         self.assertEqual(self.matrix("marker_callable").keys(), self.graph["markers"].keys())
 
+    def test_cds_across_origin(self):
+        # Rotate through A, retaining its original allele and the gap to X.
+        assembly = self.data / "circle.fa"
+        dna = assembly.read_text().splitlines()[1]
+        assembly.write_text(">ctg1\n" + dna[8:] + dna[:8] + "\n")
+        gff = self.data / "circle.gff"
+        lines = [f"ctg1\tsim\tregion\t1\t{len(dna)}\t.\t.\t.\tIs_circular=true"]
+        for line in gff.read_text().splitlines()[1:]:
+            row = line.split("\t")
+            offset = len(dna)-8 if int(row[3]) <= 8 else -8
+            row[3:5] = [str(int(x)+offset) for x in row[3:5]]
+            lines.append("\t".join(row))
+        gff.write_text("##gff-version 3\n" + "\n".join(lines) + "\n")
+        output = self.root / "auto.tsv"
+        args = (self.pan, None, self.data, self.data, None, None, None, None)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            prepare(*args, None)
+        prepare(*args, output, validate=True, prokka=True)
+        self.assertEqual(manifest(output)["circle"][2], {"ctg1"})
+        self.build()
+        path = self.paths["circle", "ctg1"]
+        last = path["occurrences"][-1]
+        self.assertEqual(last["end"], len(dna)+6)
+        self.assertEqual(self.graph["sequences"][last["sequence"]], dna[2:14])
+        self.assertEqual(self.graph["sequences"][path["steps"][-1]["sequence"]], "CC")
+        self.assertEqual(last["allele"], self.paths["insert", "ctg1"]["occurrences"][0]["allele"])
+
     def test_unplaced_membership_and_partial(self):
         with (self.pan / "gene_presence_absence.csv").open("a") as stream:
             stream.write("Y,,,refound_1,,,,,\n")

@@ -49,7 +49,10 @@ def render_cohort(graph, output, analysis_root=None, inline=False, reference=Non
         sample = indices[path["sample"]]
         for g in path["occurrences"]:
             if g["locus"]:
-                coords[g["locus"]].append([sample, path["contig"], g["start"], g["end"], g["strand"]])
+                row = [sample, path["contig"], g["start"], g["end"], g["strand"]]
+                if g["end"] > path["length"]:
+                    row.append(path["length"])
+                coords[g["locus"]].append(row)
 
     # The summary already counts retained sites and profiles independently.
     # Keep alignments, sequences and binary SNP patterns out of the viewer.
