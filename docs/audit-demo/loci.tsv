@@ -1,0 +1,11 @@
+locus	family	assignment	assigned_copies	carriers	masked_carriers	callable	edge_cds	blocked_cds	one_flank	competing	uncertain_zeros	family_unresolved_cds	family_unplaced	reference	conflicting_context	known_mobility
+L190d2aa5a3dafd29e4d00f10	F	junction	2	2	0	2	0	0	0	0	1	1	0	between	0	NA
+L2d50fc65a7caf0315ad9b923	C	single_copy_family	5	5	0	5	1	0	0	0	0	0	0	exact	0	NA
+L39370e9844b3e36e99b58af2	A	single_copy_family	5	5	0	5	5	0	0	0	0	0	0	exact	0	NA
+L532640f2ff66fc1389deef26	B	single_copy_family	5	5	0	5	1	0	0	0	0	0	0	exact	0	NA
+L556a8a255bff897fc3a4b150	D	single_copy_family	5	5	0	5	0	0	0	0	0	0	0	exact	0	NA
+L6b55e4b9f58bb4f0d2e6d660	X	junction	1	1	0	1	0	0	0	0	1	1	0	between	0	NA
+L78c3e4ce89421baa8baf8634	E	single_copy_family	5	5	0	5	5	0	0	0	0	0	0	exact	0	NA
+L85c1d233db356cc33b3e7d4f	X	junction	2	2	0	2	0	0	0	0	1	1	0	between	0	NA
+L8c3ecf519b2669cb770022b0	F	junction	2	2	0	2	0	0	0	0	1	1	0	between	0	NA
+L8f191c4a47fff802c5dd98aa	X	junction	1	1	0	1	0	0	0	0	1	1	0	between	0	NA

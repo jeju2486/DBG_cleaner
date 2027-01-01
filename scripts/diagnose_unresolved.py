@@ -6,7 +6,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 
-def records(stream):
+def records(stream, *, locus_ids=False):
     """Stream the original indent=2 graph export one locus, path or unplaced record at a time."""
     section = None
     for line in stream:
@@ -30,7 +30,10 @@ def records(stream):
                 block.append("}")
                 break
             block.append(part)
-        yield section, json.loads("".join(block))
+        record = json.loads("".join(block))
+        if locus_ids and section == "loci":
+            record["locus"] = line.split('"')[1]
+        yield section, record
 
 
 def reason(g, path, method):

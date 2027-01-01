@@ -1,0 +1,6 @@
+sample	assigned_copies	carriers	masked_carriers	callable	edge_cds	blocked_cds	one_flank	competing	unresolved_family_cds	ambiguous_or_missing_family_cds	unplaced	paths	blocked_paths	detected_families	families_with_unresolved	uncertain_zeros	conflicting_context_carriers
+first	7	7	0	7	2	0	0	0	0	0	0	1	0	7	0	0	0
+second	7	7	0	7	2	0	0	0	0	0	0	1	0	7	0	0	0
+third	7	7	0	7	2	0	0	0	0	0	0	1	0	7	0	0	0
+reverse	7	7	0	7	2	0	0	0	0	0	0	1	0	7	0	0	0
+fragment	5	5	0	5	6	0	0	0	2	0	0	3	0	7	2	5	0

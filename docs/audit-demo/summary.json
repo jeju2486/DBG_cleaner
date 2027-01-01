@@ -1,0 +1,248 @@
+{
+  "samples": 5,
+  "loci": 10,
+  "families": 7,
+  "reference": "ctg1",
+  "unavailable_or_not_assessed": [
+    "independent mobility evidence",
+    "paired upstream processing",
+    "isolate pair distances",
+    "independent assembly metrics",
+    "within-lineage controls"
+  ],
+  "projection": {
+    "between": 5,
+    "exact": 5
+  },
+  "conflicting_loci": 0,
+  "metrics_matched": 0,
+  "totals": {
+    "assigned_copies": 33,
+    "carriers": 33,
+    "masked_carriers": 0,
+    "callable": 33,
+    "edge_cds": 14,
+    "blocked_cds": 0,
+    "one_flank": 0,
+    "competing": 0,
+    "unresolved_family_cds": 2,
+    "ambiguous_or_missing_family_cds": 0,
+    "unplaced": 0,
+    "paths": 7,
+    "blocked_paths": 0,
+    "detected_families": 35,
+    "families_with_unresolved": 2,
+    "uncertain_zeros": 5
+  },
+  "synthetic_breaks": {
+    "copies": 622,
+    "loci": 16,
+    "complete": {
+      "joint_unresolved": 0,
+      "failure_covariance": 0.0,
+      "gains": 0,
+      "losses": 0,
+      "masked": 0,
+      "unresolved": 0,
+      "misplaced": 0,
+      "splits": 0,
+      "merges": 0,
+      "unmatched_before": 0,
+      "unmatched_after": 0,
+      "unalignable_copies": 0
+    },
+    "random": {
+      "joint_unresolved": [
+        8,
+        11.0,
+        18
+      ],
+      "failure_covariance": [
+        0.19555555555555554,
+        0.23222222222222222,
+        0.24555555555555558
+      ],
+      "gains": [
+        0,
+        0.0,
+        0
+      ],
+      "losses": [
+        39,
+        54.0,
+        71
+      ],
+      "masked": [
+        18,
+        34.0,
+        49
+      ],
+      "unresolved": [
+        39,
+        54.0,
+        71
+      ],
+      "misplaced": [
+        0,
+        0.0,
+        0
+      ],
+      "splits": [
+        0,
+        0.0,
+        0
+      ],
+      "merges": [
+        0,
+        0.0,
+        0
+      ],
+      "unmatched_before": [
+        0,
+        0.0,
+        0
+      ],
+      "unmatched_after": [
+        0,
+        0.0,
+        0
+      ],
+      "unalignable_copies": [
+        0,
+        0.0,
+        0
+      ]
+    },
+    "near": {
+      "joint_unresolved": [
+        19,
+        24.0,
+        30
+      ],
+      "failure_covariance": [
+        0.0,
+        0.0,
+        0.23222222222222222
+      ],
+      "gains": [
+        0,
+        0.0,
+        0
+      ],
+      "losses": [
+        30,
+        53.0,
+        69
+      ],
+      "masked": [
+        5,
+        14.0,
+        24
+      ],
+      "unresolved": [
+        117,
+        126.0,
+        135
+      ],
+      "misplaced": [
+        0,
+        0.0,
+        0
+      ],
+      "splits": [
+        0,
+        0.0,
+        0
+      ],
+      "merges": [
+        0,
+        0.0,
+        0
+      ],
+      "unmatched_before": [
+        2,
+        2.0,
+        3
+      ],
+      "unmatched_after": [
+        0,
+        0.0,
+        0
+      ],
+      "unalignable_copies": [
+        0,
+        0.0,
+        0
+      ]
+    }
+  },
+  "synthetic_profiles": {
+    "neutral_by_construction": {
+      "native": 2,
+      "native_only": 2,
+      "no_filtered_grid": 1,
+      "native_low_maf": 1,
+      "multi_columns": 1,
+      "multi_effect": 1
+    },
+    "rare_background": {
+      "native": 2,
+      "filtered": 2,
+      "identical": 1,
+      "native_only": 1,
+      "filtered_only": 1,
+      "loci_with_both_grids": 1,
+      "splits_filtered_to_native": 1,
+      "native_low_maf": 1,
+      "rare_columns": 1,
+      "rare_effect": 1
+    },
+    "distinct_states": {
+      "native": 2,
+      "filtered": 2,
+      "identical": 2,
+      "loci_with_both_grids": 1
+    },
+    "partial": {
+      "native": 2,
+      "filtered": 2,
+      "native_only": 2,
+      "filtered_only": 2,
+      "loci_with_both_grids": 1,
+      "changed_masks": 1,
+      "extra_callable_filtered": 1,
+      "same_positive_changed_mask": 1,
+      "splits_filtered_to_native": 1,
+      "native_low_maf": 1,
+      "rare_columns": 1,
+      "rare_effect": 1
+    }
+  },
+  "profiles": {
+    "native_maf": 0.05,
+    "filtered_maf": 0.05,
+    "rate": 1.0,
+    "totals": {
+      "native": 2,
+      "filtered": 2,
+      "identical": 2,
+      "native_only": 0,
+      "filtered_only": 0,
+      "loci_with_both_grids": 1,
+      "no_filtered_grid": 0,
+      "changed_masks": 0,
+      "extra_callable_filtered": 0,
+      "same_positive_changed_mask": 0,
+      "splits_filtered_to_native": 0,
+      "merges_filtered_to_native": 0,
+      "native_low_maf": 0,
+      "filtered_low_maf": 0,
+      "rare_columns": 0,
+      "multi_columns": 0,
+      "rare_effect": 0,
+      "multi_effect": 0,
+      "discordant_loci": 0
+    },
+    "parity": "matching supplied calls"
+  }
+}
