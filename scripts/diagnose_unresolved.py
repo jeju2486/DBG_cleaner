@@ -8,6 +8,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from dbg_cleaner.carriage import records
+from dbg_cleaner.anchors import blocked
 
 
 def reason(g, path, method):
@@ -20,23 +21,23 @@ def reason(g, path, method):
         return "membership", "+".join(sorted(blockers.intersection(flags))) or "other"
     if method == "external":
         return "position", "external_label_missing"
-    if "competing_copies" in flags:
+    if "competing_copies" in flags or g.get("consensus_status") == "competing_copies":
         return "position", "competing_copies"
     if "consensus_status" in g:
-        if path["unplaced"]:
+        if blocked(path):
             return "position", "consensus_context_blocked_by_unplaced"
         return "position", "consensus_" + g["consensus_status"]
     if method == "junction":
         if g.get("junction"):
             return "position", "junction_not_accepted"
-        if path["unplaced"]:
+        if blocked(path):
             return "position", "junction_context_blocked_by_unplaced"
         return "position", "no_bracketing_anchor_pair"
     if not method:
         return "position", "repeat_no_seed_locus"
     if method != "oriented_flanks":
         return "position", "unexpected_" + method
-    if path["unplaced"]:
+    if blocked(path):
         return "position", "repeat_context_blocked_by_unplaced"
     if not any(g["context"]):
         return "position", "repeat_no_usable_flank"
@@ -68,7 +69,7 @@ def diagnose(run, out):
             elif kind == "paths":
                 sample = samples[item["sample"]]
                 sample["paths"] += 1
-                sample["blocked_paths"] += bool(item["unplaced"])
+                sample["blocked_paths"] += blocked(item)
                 for g in item["occurrences"]:
                     counts["occurrences"] += 1
                     if g["kind"] != "CDS":
@@ -79,7 +80,7 @@ def diagnose(run, out):
                     method = methods.get(family, "junction" if family in anchors else "")
                     group = families[family or "(no assigned family)"]
                     group["cds"] += 1
-                    if item["unplaced"]:
+                    if blocked(item):
                         counts["cds_on_blocked_paths"] += 1
                     if g["locus"]:
                         continue
@@ -90,10 +91,10 @@ def diagnose(run, out):
                     for row in (sample, group):
                         row["unresolved"] += 1
                         row[stage] += 1
-                        row["on_blocked_paths"] += bool(item["unplaced"])
+                        row["on_blocked_paths"] += blocked(item)
                     group["reason_" + cause] += 1
                     if stage == "position":
-                        counts["position_on_blocked_paths"] += bool(item["unplaced"])
+                        counts["position_on_blocked_paths"] += blocked(item)
                         counts["position_without_flanks"] += not any(g["context"])
                         counts["position_without_candidates"] += not g["candidates"]
                     if example_counts[cause] < 5:

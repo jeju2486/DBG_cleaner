@@ -131,6 +131,10 @@ def build_graph(samples, panaroo, out, unitigs, positions, anchors, threads):
     summary["expansion_rounds"] = len(expansion["rounds"])
     summary["consensus_loci"] = expansion["promoted"]
     summary["consensus_assigned_cds"] = expansion["assigned"]
+    summary["localized_unplaced"] = sum(bool(r.get("span")) for r in graph["unplaced"])
+    summary["unverified_paths"] = sum(bool(p.get("unlocalized")) for p in graph["paths"])
+    summary["recovered_cds"] = expansion["recovery"]["assigned"]
+    summary["bracketed_competing_cds"] = expansion["recovery"]["competing"]
     summary["junction_traversals"] = len(audit["junctions"])
     summary["build_seconds"] = round(perf_counter() - start, 6)
     return graph, summary

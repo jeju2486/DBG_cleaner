@@ -3,23 +3,36 @@ from collections import Counter, defaultdict
 from itertools import combinations
 
 
-def segments(paths):
+def blocked(path):
+    """Older graphs have no localized spans and retain the original policy."""
+    return bool(path.get("unlocalized", path["unplaced"]))
+
+
+def segments(paths, *, recovery=False):
     for path in paths:
-        if path["unplaced"]:
+        if blocked(path) and not recovery:
             continue
         genes = path["occurrences"]
-        cuts = [i for i, g in enumerate(genes) if not g["family"] or "tied_start" in g["flags"]]
-        if path["circular"] and cuts:
-            k = cuts[0]
-            genes = genes[k:] + genes[:k]
-            cuts = [(i - k) % len(genes) for i in cuts]
-        start = 0
-        for i in cuts:
-            if start < i:
-                yield path, genes[start:i], False
-            start = i + 1
-        if start < len(genes):
-            yield path, genes[start:], path["circular"] and not cuts
+        if not genes:
+            continue
+        skip = {i for i,g in enumerate(genes) if not g["family"] or
+                "tied_start" in g["flags"] or g.get("uncertain_span")}
+        starts = set(path.get("break_before", ())) | skip
+        if not starts:
+            yield path, genes, path["circular"]
+            continue
+        # Rotate a circle at one break so the unaffected origin remains usable.
+        offset = min(starts) if path["circular"] else 0
+        part = []
+        for j in range(len(genes)):
+            i = (j + offset) % len(genes)
+            if i in starts and part:
+                yield path, part, False
+                part = []
+            if i not in skip:
+                part.append(genes[i])
+        if part:
+            yield path, part, False
 
 
 def junction(a, b):

@@ -154,6 +154,26 @@ processes a single sample at a time. The parent merges results in manifest
 order. Panaroo indexing, cohort-wide assignment, optional marker mapping and
 output generation remain serial. The graph still needs to fit in memory.
 
+### Rerun S. aureus with local uncertainty
+
+From the DBG_cleaner checkout inside the dataset root, use
+
+```bash
+git pull --ff-only origin main
+bash scripts/zoo-ardbeg/rerun_saureus.sh
+```
+
+This runs checks, graph building, alignment, filtering, reference preview
+and carriage export. Defaults are 24 threads, MAF 0.05 and no unitigs.
+The script uses the checkout and the existing Python environment. Set
+`ROOT` to an absolute dataset root if the clone is elsewhere. The reference
+is downloaded only when absent from the cache.
+
+The new build lives under `dbg_cleaner_output/saureus-local` so the original
+`saureus` graph and KOVAR inputs stay intact. The audit goes to
+`dbg_audit/saureus-local`. For a second audit supply a fresh
+`CARRIAGE_OUT` path. Compatible completed build stages are reused.
+
 ### Export carriage uncertainty from an existing run
 
 From a DBG_cleaner checkout inside the dataset parent directory, run
@@ -415,6 +435,19 @@ record restrictions apply as in the first pass.
    positions and use them as anchors for the remaining families in the next
    round. Stop when no new family gains a position.
 
+After discovery, replay established junctions and consensus rounds on
+paths with unlocalized records. Each oriented anchor pair must support the
+position in at least two other samples. A missing record for the target
+or either endpoint on that path prevents recovery. Recovered positions
+can anchor later rounds but never supply discovery votes or physical edges.
+Competing copies stay unresolved. When a replicated pair restricts them to
+one position, only that position is masked. Other uncertainty remains
+family-wide. The graph records these restrictions in `mask_candidates`.
+
+Check `localized_unplaced`, `unverified_paths`, `recovered_cds` and
+`bracketed_competing_cds` in the graph summary. These measure evidence
+and assignment decisions. Accuracy requires independent validation.
+
 For example, in A–F–X–F–B, a newly resolved X can separate the two F copies
 in a later round. An unresolved extra X still masks the sample's X allele
 call. The projected interval never creates a physical edge. A shared interval
@@ -550,8 +583,12 @@ has been established.
 Important limitations include single-copy relocation, tandem repeats, missing
 annotations and incomplete provenance. A cluster that moves without observed
 duplication can stay merged. Indistinguishable repeats can remain unassigned.
-If a Panaroo member lacks a GFF placement, all steps on its possible contigs
-are retained as unverified. Without a usable scaffold this affects the
+If a Panaroo member lacks a GFF placement, a unique full-length exact match
+of its unambiguous DNA on either strand within the possible contigs defines
+an uncertain interval. The record remains unplaced. Steps crossing the span
+or touching an overlapping feature are withheld and anchor searches stop at
+the break. If the interval cannot be localized, all steps on its possible
+contigs remain unverified. Without a usable scaffold this can affect the
 entire sample. Supply matching annotations before interpreting edge counts.
 CDSs crossing the origin as multiple rows are unresolved. Coordinates outside
 the FASTA record are rejected. An unannotated gap in a scaffold cannot always

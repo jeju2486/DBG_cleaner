@@ -230,6 +230,36 @@ class Synthetic(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             self.build()
 
+    def test_local_break_recovery_and_sibling_mask(self):
+        from dbg_cleaner.carriage import audit
+        self.data = self.root / "local"
+        generate(self.data, {"first": ["A F B C F D"], "second": ["A F B C F D"],
+                             "local": ["A F B E C F D"], "reverse": ["A F B C F D"],
+                             "tandem": ["A F F B C F D"]})
+        self.pan = self.data / "panaroo"
+        gff = self.data / "local.gff"
+        gff.write_text("".join(line for line in gff.read_text().splitlines(True)
+                               if "ID=cds_1_3" not in line))
+        with (self.pan / "gene_presence_absence.csv").open("a") as stream:
+            stream.write("Y,,,,,,missing,missing\n")
+        self.out = self.root / "graph"
+        self.build()
+        local = self.paths["local","ctg1"]
+        self.assertEqual([bool(step["edge"]) for step in local["steps"]],
+                         [True, True, False, True, True])
+        a, b = [g["locus"] for g in local["occurrences"] if g["family"] == "F"]
+        reverse = self.paths["reverse","ctg1"]
+        self.assertEqual([g["locus"] for g in reverse["occurrences"] if g["family"] == "F"], [b,a])
+        self.assertFalse(any(step["edge"] for step in reverse["steps"]))
+        self.assertIn("tandem", self.matrix("allele_callable")[b])
+        out = self.root / "audit"
+        out.mkdir()
+        result, _, _ = audit(self.root, out)
+        self.assertEqual(result["carriage_sensitivity"]["scoped_copies"], 2)
+        with (out / "carriage_states.tsv").open() as f:
+            states = {r["id"]: r["tandem"] for r in csv.DictReader(f, delimiter="\t")}
+        self.assertEqual((states[a], states[b]), ("NA", "1"))
+
     def test_reviewed_multicopy_and_unassigned(self):
         positions = self.data / "positions.tsv"
         positions.write_text("sample\tfeature\tposition\ninsert\tcds_1_3\tP\ninsert\tcds_1_6\tP\n")

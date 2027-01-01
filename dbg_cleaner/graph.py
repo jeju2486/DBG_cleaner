@@ -4,8 +4,8 @@ import json
 from collections import Counter, defaultdict
 
 from .inputs import DNA, SUFFIXES, annotate, load_sample, panaroo, rc, table
-from .anchors import refine, resolved_sites
-from .consensus import expand
+from .anchors import blocked, refine, resolved_sites
+from .consensus import expand, recover
 from .parallel import ordered_jobs
 
 
@@ -34,6 +34,50 @@ def slice_span(dna, offset, length):
     if stop <= len(dna):
         return dna[offset:stop]
     return dna[offset:] + dna[:stop - len(dna)]
+
+
+def locate(matches, genome, affected, circles):
+    """Return a unique full-length span, never a replacement CDS or family call."""
+    sequences = {r["dna"] for r in matches}
+    if len(sequences) != 1:
+        return None
+    dna = sequences.pop()
+    if not dna or not set(dna) <= DNA:
+        return None
+    hit = None
+    for contig in affected:
+        text = genome[contig]
+        if len(dna) > len(text):
+            continue
+        if contig in circles:
+            text += text[:len(dna)-1]
+        for query in {dna, rc(dna)}:
+            i = text.find(query)
+            if i >= 0:
+                if hit or text.find(query, i+1) >= 0:
+                    return None
+                hit = dict(contig=contig, start=i+1, end=i+len(dna))
+    return hit
+
+
+def local_breaks(path, spans):
+    """Cut across unknown intervals, including overlaps and wrapped features."""
+    length = path["length"]
+    shifts = (-length, 0, length) if path["circular"] else (0,)
+    intervals = [(s["start"]+d, s["end"]+d) for s in spans for d in shifts]
+    genes = path["occurrences"]
+    for g in genes:
+        if any(a <= g["end"] and b >= g["start"] for a,b in intervals):
+            g["uncertain_span"] = True
+    cuts = []
+    for i, step in enumerate(path["steps"]):
+        j = (i+1) % len(genes)
+        left, right = genes[i], genes[j]
+        stop = right["start"] + (length if step["origin"] else 0)
+        if (left.get("uncertain_span") or right.get("uncertain_span") or
+                any(a < stop and b > left["end"] for a,b in intervals)):
+            cuts.append(j)
+    path["break_before"] = sorted(cuts)
 
 
 def sample_paths(job):
@@ -72,12 +116,18 @@ def sample_paths(job):
             for g in matches:
                 g["family"] = None
                 g["flags"].append("nonunique_membership")
+    spans = defaultdict(list)
     for token in sorted(members.keys() - by_token.keys()):
         matches = [row for s in SUFFIXES if token.endswith(s)
                    for row in data.get(token.removesuffix(s), [])]
         contigs = {r["contig"] for r in matches}
         affected = contigs if contigs and contigs <= genome.keys() else set(genome)
+        span = locate(matches, genome, affected, circles)
+        if span:
+            affected = {span["contig"]}
+            spans[span["contig"]].append(span)
         unplaced.append(dict(sample=sample, token=token, families=sorted(members[token]),
+                             span=span,
                              reason="refound_unplaced" if "refound" in token else "no_gff_match",
                              evidence=[dict(contig=r["contig"], annotation=r["annotation"],
                                             cluster=r["cluster"], sequence=intern(r["dna"]))
@@ -85,6 +135,14 @@ def sample_paths(job):
         for path in paths:
             if path["contig"] in affected:
                 path["unplaced"].append(token)
+                missing = path.setdefault("unlocalized", [])
+                if not span:
+                    missing.append(token)
+                    path["unlocalized_families"] = sorted(
+                        set(path.get("unlocalized_families", ())) | members[token])
+    for path in paths:
+        if path["contig"] in spans:
+            local_breaks(path, spans[path["contig"]])
     return paths, unplaced, sequences
 
 
@@ -111,14 +169,16 @@ def end(gene, side, field="locus"):
 def contexts(paths, repeated):
     for path in paths:
         genes = path["occurrences"]
+        cuts = set(path.get("break_before", ()))
         for i, gene in enumerate(genes):
             def flank(j, side):
-                if path["unplaced"] or "tied_start" in gene["flags"]:
+                if blocked(path) or gene.get("uncertain_span") or "tied_start" in gene["flags"]:
                     return None
                 if not path["circular"] and not 0 <= j < len(genes):
                     return None
                 neighbor = genes[j % len(genes)]
-                if neighbor["family"] in repeated or "tied_start" in neighbor["flags"]:
+                if (max(i,j) % len(genes) in cuts or neighbor.get("uncertain_span")
+                        or neighbor["family"] in repeated or "tied_start" in neighbor["flags"]):
                     return None
                 return end(neighbor, side, "family")
 
@@ -251,6 +311,7 @@ def assign(paths, external, audit=None, allowed=None, excluded=()):
         raise ValueError(f"Unknown or ambiguous mapped feature {next(iter(external))}")
     pending = repeated - mapped_families - {l["family"] for l in loci.values()}
     expansion = expand(paths, groups, pending, loci, identifier, allowed)
+    expansion["recovery"] = recover(paths, loci, retained, expansion)
     if audit is not None:
         audit["expansion"] = expansion
     return loci
@@ -271,8 +332,10 @@ def project(paths, sequences, intern):
         for i, step in enumerate(path["steps"]):
             left, right = genes[i], genes[(i + 1) % len(genes)]
             high_water = max(high_water, left["end"])
-            if path["unplaced"]:
+            if blocked(path):
                 step["reason"] = "unplaced_on_contig"
+            elif (i+1) % len(genes) in path.get("break_before", ()):
+                step["reason"] = "unplaced_interval"
             elif any("tied_start" in g["flags"] for g in (left, right)):
                 step["reason"] = "ambiguous_order"
             elif not (left["locus"] and right["locus"]):
@@ -308,6 +371,7 @@ def project(paths, sequences, intern):
 def mask_carriers(paths, unplaced, loci):
     """A single observed allele is insufficient if another copy could belong here."""
     uncertain = defaultdict(set)
+    scoped = defaultdict(set)
     for entry in unplaced:
         for family in entry["families"]:
             uncertain[family].add(entry["sample"])
@@ -315,13 +379,16 @@ def mask_carriers(paths, unplaced, loci):
     for path in paths:
         sample = path["sample"]
         for g in path["occurrences"]:
-            if not g["locus"]:
+            if not g["locus"] and g.get("mask_candidates"):
+                for key in g["mask_candidates"]:
+                    scoped[key].add(sample)
+            elif not g["locus"]:
                 for family in g.get("families", []):
                     uncertain[family].add(sample)
             elif g["allele"] and loci[g["locus"]]["copies"][sample] == 1:
                 callable_at[g["locus"]].add(sample)
     for key, locus in loci.items():
-        ok = callable_at[key] - uncertain.get(locus["family"], set())
+        ok = callable_at[key] - uncertain.get(locus["family"], set()) - scoped[key]
         locus["masked_carriers"] = sorted(locus["copies"].keys() - ok)
 
 
