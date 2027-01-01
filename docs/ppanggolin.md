@@ -18,10 +18,9 @@ conda activate dbg-ppan
 python -m pip install -e .
 ```
 
-Inspect the panel membership before the first run. Default discovery uses
-**every GFF** in the indicated folder. It does not filter species, balance
-lineages or certify assembly completeness. For the same cohort and ordering
-as an earlier run, supply its manifest explicitly.
+Local discovery uses **every GFF** in the input folder. Check the species and
+completeness of the local benchmark before building its map. For the same
+cohort and ordering as an earlier run, supply its manifest explicitly.
 
 | S. aureus inputs under ROOT | Default |
 |---|---|
@@ -32,7 +31,33 @@ as an earlier run, supply its manifest explicitly.
 
 ```bash
 THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria all
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh klebsiella all
 ```
+
+Each command runs independently. Both S. aureus commands share the same
+`dbg_species_maps/saureus/v1/` map. Either can build it first. The benchmark
+command also uses the benchmark GFF and FASTA folders for its query and
+writes to `dbg_ppanggolin_output/saureus/v1/saureus_benchmark/`. Matching
+panel isolates reuse their existing family tables. This is an in-panel
+comparison, so it cannot measure performance on held-out isolates.
+
+For `neisseria` (N. gonorrhoeae) and `klebsiella` (K. pneumoniae), the first
+map build downloads up to 50 current, annotated, complete RefSeq assemblies
+with FASTA and GFF3 using [NCBI Datasets](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/api/rest-api/).
+No extra CLI is required. The runner excludes assemblies flagged as atypical,
+prefers reference assemblies and spreads the remaining selections across
+BioProjects using a deterministic ordering of accessions. The limit bounds
+download size. This is a starter panel with no guarantee of lineage coverage.
+Use `--panel-manifest` for a curated or offline panel.
+
+The runner caches the inputs and `manifest.tsv` under
+`assemblies/reference/panels/<species>/<version>/`. Reuse the same map
+release across cohorts. Fresh downloads can differ as NCBI changes.
+Queries use `panaroo_<species>_output/bakta` if present, otherwise
+`panaroo_<species>_output/panaroo_gff`. DNA comes from the embedded FASTA,
+`assemblies/<species>/` or a matching FNA beside the GFF.
 
 The wrapper defaults to 24 threads and the parent of the clone as ROOT.
 An absolute ROOT overrides this. The installed equivalent is
@@ -67,7 +92,7 @@ bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus map --panel-manifest panel.tsv
 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all --manifest cohort.tsv --collection cohort-b
 ```
 
-Other species require a panel manifest on first use. The environment
+Species outside these presets require a panel manifest on first use. The environment
 equivalents are PANEL_MANIFEST and MANIFEST. GFF_DIR and ASSEMBLIES override
 query directory discovery. Keep map versions distinct using `--map-version v2`
 for a changed panel. Once published, a map is reused even if the discovery

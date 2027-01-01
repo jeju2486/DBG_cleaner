@@ -8,7 +8,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from . import carriage, ppan_tool, regions
+from . import carriage, ppan_tool, refseq_panel, regions
 from .__main__ import write_graph
 from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
@@ -24,19 +24,25 @@ def label(value):
     return value
 
 
-def discover(root, species, panel, supplied):
+def discover(root, species, panel, supplied, version="v1"):
     if supplied:
         return manifest(supplied.resolve())
-    if panel:
-        if species != "saureus":
-            raise ValueError("Supply --panel-manifest for the complete-genome panel")
+    if panel and species in refseq_panel.TAXA:
+        return refseq_panel.get_panel(root, species, version)
+    if panel and species != "saureus":
+        raise ValueError("Supply --panel-manifest for the complete-genome panel")
+    benchmark = panel or species == "saureus_benchmark"
+    override = None if panel else option("ASSEMBLIES")
+    if benchmark:
         gffs = root/"saureus_benchmark/prokka_gffs"
         assemblies = root/"saureus_benchmark/filtered_fna"
     else:
         source = root/f"panaroo_{species}_output"
-        gffs = option("GFF_DIR") or (source/"bakta" if (source/"bakta").is_dir()
-                                      else source/"panaroo_gff")
-        assemblies = option("ASSEMBLIES") or root/"assemblies"/species
+        gffs = source/"bakta" if (source/"bakta").is_dir() else source/"panaroo_gff"
+        assemblies = root/"assemblies"/species
+    if not panel:
+        gffs = option("GFF_DIR") or gffs
+        assemblies = override or assemblies
     files = index(gffs.resolve(), (".gff3", ".gff"))
     fastas = index(assemblies.resolve(), (".fa", ".fna", ".fasta", ".fas"))
     if not files:
@@ -44,9 +50,13 @@ def discover(root, species, panel, supplied):
     samples = {}
     for name in sorted(files):
         gff = unique(files, name, "GFF")
-        if not panel and not option("ASSEMBLIES") and has_embedded_fasta(gff):
+        if not benchmark and not override and has_embedded_fasta(gff):
             assembly = gff
         else:
+            if not benchmark and not override and name not in fastas:
+                # Bakta may keep its FASTA next to the GFF.
+                local = [gff.with_name(name + ext) for ext in (".fna", ".fna.gz")]
+                fastas[name] = [p for p in local if p.is_file()]
             assembly = unique(fastas, name, "assembly")
         samples[name] = assembly, gff, declared_circles(gff)
     return samples
@@ -77,7 +87,7 @@ def species_map(args, root, folder):
         print("Reusing fixed map:", file)
         return atlas
 
-    samples = discover(root, args.species, True, args.panel_manifest)
+    samples = discover(root, args.species, True, args.panel_manifest, args.map_version)
     if len(samples) < 2:
         raise ValueError("Supply multiple representative panel genomes")
     panel = fingerprints(samples)
@@ -194,12 +204,13 @@ def collection(args, state, folder, atlas, samples):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("species")
+    parser.add_argument("species", help="neisseria, klebsiella, saureus, saureus_benchmark or a custom dataset")
     parser.add_argument("stage", choices=("map", "project", "all"), nargs="?", default="all",
                         help="map only, project through graph and masks, or include alignment and preview")
     parser.add_argument("--map-version", default="v1")
     parser.add_argument("--collection", help="Separate output label for another collection")
-    parser.add_argument("--panel-manifest", type=Path, default=option("PANEL_MANIFEST"))
+    parser.add_argument("--panel-manifest", type=Path, default=option("PANEL_MANIFEST"),
+                        help="Override automatic RefSeq or local benchmark panel selection")
     parser.add_argument("--manifest", type=Path, default=option("MANIFEST"))
     parser.add_argument("--reference", nargs="?", const="auto", metavar="FASTA")
     add_threads(parser)
@@ -208,14 +219,18 @@ def main():
     try:
         validate(args.maf, args.min_call_rate)
         args.root = (option("ROOT") or Path.cwd()).resolve()
-        base = Path(label(args.species))/label(args.map_version)
+        dataset = label(args.species)
+        if dataset == "saureus_benchmark":
+            args.species = "saureus"
+        base = Path(args.species)/label(args.map_version)
         folder = args.root/"dbg_species_maps"/base
-        out = args.root/"dbg_ppanggolin_output"/base/label(args.collection or args.species)
+        out = args.root/"dbg_ppanggolin_output"/base/label(args.collection or dataset)
         samples = None
         if args.stage != "map":
-            samples = discover(args.root, args.species, False, args.manifest)
+            samples = discover(args.root, dataset, False, args.manifest)
             check_coordinates(samples, args.threads)
-        atlas = species_map(args, args.root, folder)
+        with exclusive(folder.parent/(".lock-" + args.map_version)):
+            atlas = species_map(args, args.root, folder)
         if samples:
             with exclusive(out):
                 state = Run(out, args.species)
