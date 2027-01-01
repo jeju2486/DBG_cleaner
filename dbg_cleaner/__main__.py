@@ -33,7 +33,7 @@ def uncertainty(out, graph):
                     emit([p["sample"], p["contig"], step["left"] + "," + step["right"],
                           "", "", "", step["reason"]])
         for r in graph["unplaced"]:
-            emit([r["sample"], "", "panaroo", r["token"], "", "", r["reason"]])
+            emit([r["sample"], "", r.get("source", "panaroo"), r["token"], "", "", r["reason"]])
 
 
 def matrices(out, graph, marker_calls, ambiguous):
@@ -105,6 +105,10 @@ def build_graph(samples, panaroo, out, unitigs, positions, anchors, threads):
     start = perf_counter()
     units = catalogue(unitigs)
     graph = build(samples, panaroo, positions, anchors, threads)
+    return write_graph(graph, samples, out, units, threads, start)
+
+
+def write_graph(graph, samples, out, units, threads, start):
     out.mkdir(parents=True)
     with (out / "hits.tsv").open("x", encoding="utf8", newline="") as stream:
         emit = tsv(stream, ["sample", "contig", "start", "end", "origin", "unitig",
@@ -125,6 +129,9 @@ def build_graph(samples, panaroo, out, unitigs, positions, anchors, threads):
     audit = graph["anchoring"]
     summary["initial_anchors"] = len(audit["initial"])
     summary["retained_anchors"] = len(audit["retained"])
+    if "species_map" in graph:
+        summary.update(species_map=graph["species_map"], build_seconds=round(perf_counter() - start, 6))
+        return graph, summary
     summary["refinement_rounds"] = len(audit["rounds"]) - 1
     expansion = audit["expansion"]
     summary["consensus_target_families"] = expansion["target_families"]

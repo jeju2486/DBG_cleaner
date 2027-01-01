@@ -18,6 +18,7 @@ fast = ["pyahocorasick>=2"]
 [project.scripts]
 dbg-cleaner = "dbg_cleaner.__main__:main"
 dbg-cleaner-run = "dbg_cleaner.runner:main"
+dbg-cleaner-ppanggolin = "dbg_cleaner.ppanggolin:main"
 dbg-cleaner-filter = "dbg_cleaner.variation:main"
 
 [tool.setuptools]

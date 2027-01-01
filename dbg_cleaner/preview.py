@@ -8,6 +8,28 @@ from .layout import backbone
 from .reference import project, read_reference
 
 
+def panel_axis(graph):
+    """Coordinates on one fixed panel replicon, never inferred physical distances."""
+    axis = graph["map_axis"]
+    n = axis["length"]
+    positions = {}
+    for k, locus in graph["loci"].items():
+        if locus["method"] == "landmark":
+            span = axis["positions"].get(locus["family"])
+            if span:
+                a, b, strand = span
+                length = (b-a) % n + 1
+                positions[k] = dict(method="panel", start=a, end=(b-1)%n+1, strand=strand,
+                                    centre=(a-1+length/2)%n, length=length)
+        elif locus["position"] in axis["regions"]:
+            example = axis["regions"][locus["position"]]
+            a,b = example["left"], example["right"]
+            positions[k] = dict(method="region", start=a, end=b, length=1,
+                                centre=(a-1+((b-a)%n)/2)%n)
+    return dict(name=axis["sample"]+" / "+axis["contig"], length=n,
+                panel=True, positions=positions, ambiguous=[])
+
+
 def write_html(graph, output):
     if graph["schema"] != "dbg-cleaner-1":
         raise ValueError("Unsupported graph schema")
@@ -42,6 +64,8 @@ def render_cohort(graph, output, analysis_root=None, inline=False, reference=Non
 
     layout = backbone(graph)
     projection = project(graph, layout, reference) if reference else None
+    if not reference and "map_axis" in graph:
+        projection = panel_axis(graph)
     order = sorted(graph["loci"], key=lambda k: (graph["loci"][k]["family"], k))
     indices = {s: i for i, s in enumerate(graph["samples"])}
     coords = defaultdict(list)
@@ -77,6 +101,8 @@ def render_cohort(graph, output, analysis_root=None, inline=False, reference=Non
                          retained=int(row["retained_sites"]) if row else None,
                          diversity=originals[key], part=f"l{i}", first=rows[0] if rows else None,
                          multiple=len(rows) > 1)
+        if locus["method"] == "regional":
+            loci[key]["region"] = locus["position"]
         part(f"l{i}", rows)
 
     # Preserve an example coordinate even when sharing just the HTML.

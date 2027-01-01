@@ -28,7 +28,7 @@ def backbone(graph):
         for g in genes:
             if g["locus"]:
                 lengths[g["locus"]].append(g["end"] - g["start"] + 1)
-        indices = [i for i, g in enumerate(genes) if g["family"] in retained]
+        indices = [i for i, g in enumerate(genes) if g["family"] in retained and g["locus"]]
         if len(indices) < 2:
             continue
         if circular:
@@ -38,6 +38,8 @@ def backbone(graph):
             a, b = genes[i], genes[j % len(genes)]
             left = (a["locus"], 3 if a["strand"] == "+" else 5)
             right = (b["locus"], 5 if b["strand"] == "+" else 3)
+            if any(genes[k % len(genes)]["family"] in retained for k in range(i+1, j)):
+                continue
             site = tuple(sorted((left, right)))
             votes[site] |= bit
             distance = centre_distance(a, b, path)

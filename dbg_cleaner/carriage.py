@@ -141,7 +141,8 @@ def comparison(stats):
                 original_zeros=sum(r["unknown"] + r["remaining_zeros"] for r in original))
 
 
-def export(out, samples, parents, methods, carriage, risks, unresolved, detected, maf, scoped_count):
+def export(out, samples, parents, methods, carriage, risks, unresolved, detected, maf, scoped_count,
+           uncovered):
     n = len(samples)
     full = (1 << n) - 1
     stats = []
@@ -158,15 +159,17 @@ def export(out, samples, parents, methods, carriage, risks, unresolved, detected
             calls = format(yes, f"0{n}b")[::-1]
             mask([k, *valid])
             state([k, *("NA" if v == "0" else y for v,y in zip(valid,calls))])
-            stats.append(dict(locus=k, family=f, assignment=methods[k],
+            coverage = ({"unspanned_zeros": (unknown & uncovered[k]).bit_count()} if uncovered else {})
+            stats.append(dict(locus=k, family=f, assignment=methods[k], **coverage,
                               family_detected=detected[f].bit_count(),
                               unresolved_family_zeros=(unresolved[f] & unknown).bit_count(),
-                              candidate_or_unplaced_only=(unknown & ~unresolved[f]).bit_count(),
+                              candidate_or_unplaced_only=(unknown & ~unresolved[f] & ~uncovered[k]).bit_count(),
                               **sensitivity(n, yes.bit_count(), unknown.bit_count(), maf)))
     save(out/"carriage_sensitivity.tsv", stats)
     by_method = {method: comparison([r for r in stats if r["assignment"] == method])
                  for method in sorted(set(methods.values()))}
-    return dict(definition="candidate-uncertainty-v2", scoped_copies=scoped_count, maf=maf,
+    definition = "regional-coverage-v1" if uncovered else "candidate-uncertainty-v2"
+    return dict(definition=definition, scoped_copies=scoped_count, maf=maf,
                 **comparison(stats), by_method=by_method)
 
 
@@ -189,11 +192,17 @@ def audit(run, out, metrics_file=None, labels=None, maf=None):
     family = defaultdict(Counter)
     detected, unresolved, uncertain = Counter(), Counter(), Counter()
     scoped = Counter()
+    uncovered = Counter()
     scoped_count = 0
     with (folder/"graph.json").open(encoding="utf8") as f:
         for kind, obj in records(f, locus_ids=True):
             if kind == "loci":
                 k, fam = obj["locus"], obj["family"]
+                if "region_covered" in obj:
+                    mask = obj["region_covered"]
+                    if len(mask) != len(samples) or set(mask) - set("01"):
+                        raise ValueError(f"Bad region coverage at {k}")
+                    uncovered[k] = ((1 << len(samples))-1) ^ int(mask[::-1], 2)
                 parents[k], methods[k] = fam, obj["method"]
                 locus[k] = Counter()
                 masked = set(obj["masked_carriers"])
@@ -264,8 +273,9 @@ def audit(run, out, metrics_file=None, labels=None, maf=None):
         for field in ("unplaced", "paths"):
             if sum(c[field] for c in sample.values()) != summary[field]:
                 raise ValueError(f"Graph {field} count disagrees with summary")
-    risks = {k: (uncertain[f] | scoped[k]) & ~carriage[k] for k,f in parents.items()}
-    screen = export(out, samples, parents, methods, carriage, risks, unresolved, detected, maf, scoped_count)
+    risks = {k: (uncertain[f] | scoped[k] | uncovered[k]) & ~carriage[k] for k,f in parents.items()}
+    screen = export(out, samples, parents, methods, carriage, risks, unresolved, detected, maf,
+                    scoped_count, uncovered)
     screen["carriage_sha256"] = digest(folder/"carriage.tsv")
     screen["mask_sha256"] = digest(out/"carriage_callable.tsv")
     method, conflicts, reference = projection(run, samples, parents)

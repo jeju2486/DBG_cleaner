@@ -1,0 +1,229 @@
+"""Build a frozen PPanGGOLiN species map and project independent collections."""
+import argparse
+import csv
+import json
+from pathlib import Path
+import re
+from shutil import copyfile
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from . import carriage, ppan_tool, regions
+from .__main__ import write_graph
+from .inputs import declared_circles, has_embedded_fasta, manifest
+from .parallel import add_threads
+from .reference import resolve_reference
+from .rerun import Run, digest, exclusive, signature
+from .runner import check_coordinates, finish_pipeline, index, option, unique
+from .variation import thresholds, validate
+
+
+def label(value):
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", value):
+        raise ValueError(f"Invalid dataset, release or sample name: {value!r}")
+    return value
+
+
+def discover(root, species, panel, supplied):
+    if supplied:
+        return manifest(supplied.resolve())
+    if panel:
+        if species != "saureus":
+            raise ValueError("Supply --panel-manifest for the complete-genome panel")
+        gffs = root/"saureus_benchmark/prokka_gffs"
+        assemblies = root/"saureus_benchmark/filtered_fna"
+    else:
+        source = root/f"panaroo_{species}_output"
+        gffs = option("GFF_DIR") or (source/"bakta" if (source/"bakta").is_dir()
+                                      else source/"panaroo_gff")
+        assemblies = option("ASSEMBLIES") or root/"assemblies"/species
+    files = index(gffs.resolve(), (".gff3", ".gff"))
+    fastas = index(assemblies.resolve(), (".fa", ".fna", ".fasta", ".fas"))
+    if not files:
+        raise ValueError(f"No GFF files in {gffs}. Supply a manifest.")
+    samples = {}
+    for name in sorted(files):
+        gff = unique(files, name, "GFF")
+        if not panel and not option("ASSEMBLIES") and has_embedded_fasta(gff):
+            assembly = gff
+        else:
+            assembly = unique(fastas, name, "assembly")
+        samples[name] = assembly, gff, declared_circles(gff)
+    return samples
+
+
+def fingerprints(samples):
+    return {label(s): signature(digest(a), digest(g) if a != g else None, sorted(c))
+            for s,(a,g,c) in samples.items()}
+
+
+def dump(file, data):
+    file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf8")
+
+
+def species_map(args, root, folder):
+    """Publish a new directory only after the entire panel has succeeded."""
+    file = folder/"map.json"
+    if folder.exists():
+        atlas = json.loads(file.read_bytes())
+        expected = atlas.pop("id", None)
+        if (atlas.get("schema") != "dbg-species-map-1" or signature(atlas) != expected or
+                atlas["species"] != args.species or
+                atlas["version"] != args.map_version or digest(folder/"pangenome.h5") != atlas["h5"]):
+            raise ValueError(f"Invalid or changed map {folder}. Choose a new --map-version.")
+        atlas["id"] = expected
+        if args.panel_manifest and fingerprints(manifest(args.panel_manifest.resolve())) != atlas["panel"]:
+            raise ValueError("Panel differs from the published map. Choose a new --map-version.")
+        print("Reusing fixed map:", file)
+        return atlas
+
+    samples = discover(root, args.species, True, args.panel_manifest)
+    if len(samples) < 2:
+        raise ValueError("Supply multiple representative panel genomes")
+    panel = fingerprints(samples)
+    print("Building map from", len(panel), "panel genomes", flush=True)
+    check_coordinates(samples, args.threads)
+    folder.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=folder.parent) as tmp:
+        work = Path(tmp)
+        h5, tables = ppan_tool.prepare_tables(samples, work, args.threads)
+        atlas = regions.learn(tables, samples)
+        atlas.update(species=args.species, version=args.map_version, panel=panel,
+                     tool=(work/"version.txt").read_text().strip(), h5=digest(h5),
+                     tables={s: digest(t) for s,t in tables.items()}, schema="dbg-species-map-1")
+        atlas["id"] = signature(atlas)
+        release = work/"release"
+        (release/"tables").mkdir(parents=True)
+        for s,t in tables.items():
+            t.rename(release/"tables"/f"{s}.tsv")
+        h5.rename(release/"pangenome.h5")
+        dump(release/"map.json", atlas)
+        release.rename(folder)
+    print("Published", len(atlas["landmarks"]), "landmarks and", len(atlas["regions"]), "intervals:", file)
+    return atlas
+
+
+def project_tables(state, samples, hashes, atlas, folder, threads):
+    key = signature(atlas["id"], list(hashes.items()), sources=["ppan_tool.py"])
+    if not state.matches("projection", key):
+        novel = {}
+        with TemporaryDirectory(dir=state.root) as tmp:
+            tmp = Path(tmp)
+            products = tmp/"export/projection"
+            dest = products/"tables"
+            dest.mkdir(parents=True)
+            for s, sources in samples.items():
+                if s not in atlas["panel"]:
+                    novel[s] = sources
+                    continue
+                # PPanGGOLiN rejects projecting a genome already in the panel.
+                path = folder/"tables"/f"{s}.tsv"
+                if atlas["panel"][s] != hashes[s] or digest(path) != atlas["tables"][s]:
+                    raise ValueError(f"Panel sample {s} has conflicting inputs or table")
+                copyfile(path, dest/path.name)
+            if novel:
+                if ppan_tool.tool_version() != atlas["tool"]:
+                    raise ValueError(f"Use the map's PPanGGOLiN version: {atlas['tool']}")
+                print("Projecting", len(novel), "genomes", flush=True)
+                _, tables = ppan_tool.prepare_tables(novel, tmp, threads, folder/"pangenome.h5")
+                for s,t in tables.items():
+                    t.rename(dest/f"{s}.tsv")
+                for name in ("summary_projection.tsv", "input_genome_rgp_to_spot.tsv"):
+                    src = tmp/"projection"/name
+                    if src.exists():
+                        src.rename(products/name)
+            state.publish("projection", key, tmp/"export", map_id=atlas["id"], inputs=hashes)
+    return {s: state.root/"projection/tables"/f"{s}.tsv" for s in samples}
+
+
+def write_catalogue(out, graph, atlas):
+    sites = {v["id"]: v for v in atlas["regions"]}
+    def entries():
+        for k, locus in sorted(graph["loci"].items()):
+            site = sites.get(locus["position"], {})
+            example = site.get("example", {})
+            yield dict(locus=k, family=locus["family"], region=locus["position"],
+                       ends=json.dumps(site.get("ends", [])), panel_support=site.get("support", ""),
+                       panel_example=example.get("sample", ""), contig=example.get("contig", ""),
+                       left=example.get("left", ""), right=example.get("right", ""),
+                       wraps=example.get("wrap", ""), map_id=atlas["id"])
+    carriage.save(out/"locus_regions.tsv", entries())
+
+
+def collection(args, state, folder, atlas, samples):
+    hashes = fingerprints(samples)
+    print("Collection:", state.root, "Samples:", len(samples), flush=True)
+    reference = None
+    if args.reference:
+        _, reference = resolve_reference(args.reference, args.species, args.root)
+    tables = project_tables(state, samples, hashes, atlas, folder, args.threads)
+    graph_key = signature(state.stages["projection"], sources=[
+        "ppanggolin.py", "regions.py", "graph.py", "inputs.py", "anchors.py",
+        "__main__.py", "markers.py", "parallel.py"])
+    graph = None
+    if not state.matches("graph", graph_key):
+        start = perf_counter()
+        with TemporaryDirectory(dir=state.root) as tmp:
+            product = Path(tmp)/"graph"
+            graph = regions.build(samples, tables, atlas, args.threads)
+            _, summary = write_graph(graph, samples, product, {}, args.threads, start)
+            write_catalogue(product, graph, atlas)
+            state.publish("graph", graph_key, Path(tmp), summary=summary, checked=True)
+        print("Regional graph:", json.dumps(summary, indent=2))
+    if args.stage == "all":
+        finish_pipeline(state, args, graph_key, graph, None, [], reference)
+    elif "summary" not in state.stages or not state.matches("summary", state.stages["summary"]["key"]):
+        summary = state.stages["graph"]["summary"]
+        with TemporaryDirectory(dir=state.root) as tmp:
+            (Path(tmp)/"graph").mkdir()
+            dump(Path(tmp)/"graph/summary.json", summary)
+            state.publish("summary", signature(graph_key), Path(tmp))
+    del graph
+    key = signature(graph_key, state.stages.get("preview", {}).get("key"), args.maf,
+                    sources=["carriage.py"])
+    if not state.matches("carriage", key):
+        with TemporaryDirectory(dir=state.root) as tmp:
+            dest = Path(tmp)/"carriage"
+            dest.mkdir()
+            result, _, _ = carriage.audit(state.root, dest, maf=args.maf)
+            result["map_id"] = atlas["id"]
+            dump(dest/"summary.json", result)
+            state.publish("carriage", key, Path(tmp))
+    print("Carriage:", state.root/"carriage/carriage_states.tsv")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("species")
+    parser.add_argument("stage", choices=("map", "project", "all"), nargs="?", default="all",
+                        help="map only, project through graph and masks, or include alignment and preview")
+    parser.add_argument("--map-version", default="v1")
+    parser.add_argument("--collection", help="Separate output label for another collection")
+    parser.add_argument("--panel-manifest", type=Path, default=option("PANEL_MANIFEST"))
+    parser.add_argument("--manifest", type=Path, default=option("MANIFEST"))
+    parser.add_argument("--reference", nargs="?", const="auto", metavar="FASTA")
+    add_threads(parser)
+    thresholds(parser)
+    args = parser.parse_args()
+    try:
+        validate(args.maf, args.min_call_rate)
+        args.root = (option("ROOT") or Path.cwd()).resolve()
+        base = Path(label(args.species))/label(args.map_version)
+        folder = args.root/"dbg_species_maps"/base
+        out = args.root/"dbg_ppanggolin_output"/base/label(args.collection or args.species)
+        samples = None
+        if args.stage != "map":
+            samples = discover(args.root, args.species, False, args.manifest)
+            check_coordinates(samples, args.threads)
+        atlas = species_map(args, args.root, folder)
+        if samples:
+            with exclusive(out):
+                state = Run(out, args.species)
+                state.protected = {p.resolve() for a,g,_ in samples.values() for p in (a,g)}
+                collection(args, state, folder, atlas, samples)
+    except (ValueError, OSError, csv.Error) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()

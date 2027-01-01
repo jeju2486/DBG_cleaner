@@ -5,3 +5,5 @@ runs/
 build/
 dist/
 dbg_cleaner_output/
+dbg_species_maps/
+dbg_ppanggolin_output/

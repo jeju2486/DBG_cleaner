@@ -1,12 +1,27 @@
 # DBG cleaner
 
-Build an occurrence-supported pangenome graph from Panaroo family membership,
-sample annotations and assemblies. A gene can be carried by every isolate
+Build an occurrence-supported pangenome graph from a fixed PPanGGOLiN map
+or Panaroo family membership, sample annotations and assemblies. A gene can be carried by every isolate
 and still have multiple alleles. A short sequence match can support several
 alleles without establishing any full allele.
 
 This is a standalone research prototype. It does not prune a de Bruijn graph,
 run association tests, or read or update KOVAR checkpoints.
+
+## Fixed species map (experimental)
+
+For comparing independent collections, see the [PPanGGOLiN guide](docs/ppanggolin.md).
+From a clone under the dataset root, with PPanGGOLiN 2.3.3 and DBG cleaner
+installed, use the following after checking the complete-genome panel.
+
+```bash
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
+```
+
+The first run learns a map from the S. aureus benchmark and projects the
+query collection. Later runs reuse it. The map and analyses have separate
+directories. Use the regional carriage masks for interpretation. The Panaroo
+workflow below remains available and is still the default.
 
 ## Install directly with pip
 

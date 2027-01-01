@@ -252,18 +252,8 @@ def dataset(args, root, state):
 
 def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, checked, msa, msa_files,
              reference=None):
-    import pymafft
-
-    out = state.root
     graph = None
-
-    def load_graph():
-        nonlocal graph
-        if graph is None:
-            with (out / "graph" / "graph.json").open(encoding="utf8") as stream:
-                graph = json.load(stream)
-        return graph
-
+    out = state.root
     if not state.matches("graph", graph_key):
         print(f"Building graph with up to {args.threads} sample workers", flush=True)
         with TemporaryDirectory(dir=out) as tmp:
@@ -273,6 +263,22 @@ def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, ch
     elif checked and not state.stages["graph"]["checked"]:
         state.stages["graph"]["checked"] = True
         state.save()
+
+    finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference)
+
+
+def finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference):
+    """Share alignment, filtering and visualization across graph sources."""
+    import pymafft
+
+    out = state.root
+
+    def load_graph():
+        nonlocal graph
+        if graph is None:
+            with (out / "graph" / "graph.json").open(encoding="utf8") as stream:
+                graph = json.load(stream)
+        return graph
 
     alignment_key = signature(graph_key, state.stages["graph"]["files"]["graph/graph.json"],
                               pymafft.__version__, [(str(p), digest(p)) for p in msa_files],

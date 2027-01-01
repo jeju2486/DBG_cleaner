@@ -12,14 +12,17 @@ from tempfile import TemporaryDirectory
 PRODUCTS = {
     "demo": r"input/(manifest\.tsv|graph\.unitigs|[a-z]+[.](fa|gff)|panaroo/gene_(presence_absence|data)\.csv)",
     "manifest": r"manifest\.tsv",
-    "graph": r"graph/(graph\.json|(hits|uncertainty|family_carriage|carriage|alleles|allele_callable|markers|marker_callable|intervals)\.tsv)",
+    "projection": r"projection/(tables/[A-Za-z0-9_][A-Za-z0-9_.-]*|summary_projection|input_genome_rgp_to_spot)\.tsv",
+    "carriage": r"carriage/(summary\.json|(samples|review|families|loci|path_associations|carriage_callable|carriage_states|carriage_sensitivity)\.tsv)",
+    "graph": r"graph/(graph\.json|(hits|uncertainty|family_carriage|carriage|alleles|allele_callable|markers|marker_callable|intervals|locus_regions)\.tsv)",
     "alignments": r"alignments/(metadata\.json|alignment_index\.tsv|L[0-9a-f]{24}\.json)",
     "analysis": r"analysis/(settings\.json|(variants|patterns|pattern_masks|pattern_sources|profiles|profile_masks|profile_sources|locus_summary|sensitivity)\.tsv)",
     "summary": r"graph/summary\.json|run\.log",
     "preview": r"overview\.html|overview_data/[lu][0-9]+\.js",
 }
 DEPENDENTS = {
-    "graph": ("alignments", "analysis", "summary", "preview"),
+    "projection": ("graph", "alignments", "analysis", "summary", "preview", "carriage"),
+    "graph": ("alignments", "analysis", "summary", "preview", "carriage"),
     "alignments": ("analysis", "summary", "preview"),
     "analysis": ("summary", "preview"),
 }

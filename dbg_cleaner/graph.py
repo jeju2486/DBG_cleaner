@@ -80,12 +80,12 @@ def local_breaks(path, spans):
     path["break_before"] = sorted(cuts)
 
 
-def sample_paths(job):
-    sample, (assembly, gff, circles), members, data = job
-    paths, unplaced, sequences = [], [], {}
+def observed_paths(sample, sources, annotate_cds):
+    """Build paths from the original assembly, independently of the family caller."""
+    paths, sequences = [], {}
     intern = sequence_index(sequences)
-    genome, annotations = load_sample(sample, assembly, gff, circles)
-    by_token = defaultdict(list)
+    genome, annotations = load_sample(sample, *sources)
+    circles = sources[2]
     for contig, dna in genome.items():
         genes = annotations[contig]
         path = dict(sample=sample, contig=contig, length=len(dna), circular=contig in circles,
@@ -96,9 +96,7 @@ def sample_paths(job):
                      family=None, locus=None, allele=None, candidates=[])
             span = slice_span(dna, g["start"] - 1, g["end"] - g["start"] + 1)
             if g["kind"] == "CDS":
-                annotate(g, contig, span, members, data, intern)
-                for token in g["tokens"]:
-                    by_token[token].append(g)
+                annotate_cds(g, contig, span, intern)
             else:
                 g["sequence"] = intern(span)
         for i, left in enumerate(genes):
@@ -111,6 +109,22 @@ def sample_paths(job):
             seq = slice_span(dna, left["end"], gap)
             path["steps"].append(dict(left=left["id"], right=right["id"], origin=wrap,
                                       gap=gap, sequence=intern(seq), edge=None, interval=None))
+    return genome, paths, sequences
+
+
+def sample_paths(job):
+    sample, sources, members, data = job
+    circles = sources[2]
+    by_token = defaultdict(list)
+    unplaced = []
+
+    def assign_cds(g, contig, span, intern):
+        annotate(g, contig, span, members, data, intern)
+        for token in g["tokens"]:
+            by_token[token].append(g)
+
+    genome, paths, sequences = observed_paths(sample, sources, assign_cds)
+    intern = sequence_index(sequences)
     for matches in by_token.values():
         if len(matches) > 1:
             for g in matches:

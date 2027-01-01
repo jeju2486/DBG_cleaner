@@ -60,6 +60,7 @@ const refAmbiguous=new Set(ref?.ambiguous);
 const referenceArc=ref?Object.entries(ref.positions).map(([key,p])=>[key,p.centre,p.length])
   .sort((a,b)=>a[1]-b[1]):[];
 axis.hidden=!ref;
+if(ref?.panel)axis.options[0].textContent="Species map";
 const placed=new Map(), bands=[];
 const red='#bc1a2c', blue='#185fa3', black='#141414';
 const tau=2*Math.PI;
@@ -77,7 +78,8 @@ const seen=new Map();
 for(const key of keys){
   const family=graph.loci[key].family;
   seen.set(family,(seen.get(family)||0)+1);
-  names.set(key,family+(copies.get(family)>1?' · '+seen.get(family):''));
+  const region=graph.loci[key].region;
+  names.set(key,family+(region?' · '+region.slice(0,9):copies.get(family)>1?' · '+seen.get(family):''));
 }
 
 // One angular scale for all chains. Leave their ends visibly disconnected.
@@ -241,6 +243,8 @@ function receivePart(name,rows){
 function locationLabel(key){
   const p=ref.positions[key];
   if(!p)return '';
+  if(p.method==='panel')return 'Panel landmark · '+fmt(p.start)+'–'+fmt(p.end)+' bp';
+  if(p.method==='region')return 'Panel interval · '+fmt(p.start)+'–'+fmt(p.end)+' bp';
   if(p.method==='exact')return 'Reference · '+fmt(p.start)+'–'+fmt(p.end)+' bp ('+p.strand+')';
   if(p.method==='near')return 'Approximate · near '+names.get(p.anchor)+' (one flank)';
   return 'Inferred · between '+names.get(p.left)+' and '+names.get(p.right)+

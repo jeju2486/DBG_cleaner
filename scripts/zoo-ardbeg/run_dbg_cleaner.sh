@@ -4,6 +4,10 @@
 # --reference caches a chromosome under $ROOT/assemblies/reference/.
 # --reference /path/to/chromosome.fna reads an existing local FASTA.
 set -euo pipefail
+if [[ ${1:-} == --ppanggolin ]]; then
+    shift
+    exec bash "$(dirname -- "${BASH_SOURCE[0]}")/run_ppanggolin.sh" "$@"
+fi
 if [[ -z ${ROOT:-} ]]; then
     ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 fi
