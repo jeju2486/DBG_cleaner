@@ -9,6 +9,17 @@ Choose a fresh destination on every invocation. Only the new directory is writte
 
 ## Evidence and controls
 
+The runner's optional `carriage` stage and the full audit share the same
+export. The runner uses `--maf` (default 0.05). The full audit uses
+`--kovar-maf` when supplied, otherwise the analysis MAF or 0.05 if missing.
+
+- `carriage_states.tsv` records assigned presence as 1, an uncertain zero as NA and other observed zeros as 0. A zero has no recorded contrary family evidence. It does not prove absence. Allele masking never cancels an assigned presence.
+- `carriage_callable.tsv` uses the original carriage row and sample order. A 0 masks only the uncertain cells. This family-wide sensitivity screen can flag multiple alternative positions for a single unresolved copy. The original matrix and mask SHA-256 hashes appear in the report.
+- `carriage_sensitivity.tsv` compares the smaller state frequency before and after omitting unknowns. The usable denominator includes every assigned carrier and the remaining zeros. Constant and empty rows fail. A locus may newly pass when its denominator shrinks. All rows remain available. The summary separates previously eligible and newly eligible loci by assignment method.
+- `blocked_unresolved` counts identified family CDSs without assigned loci on paths containing unplaced tokens. `path_associations.tsv` reports descriptive Spearman correlations using internal graph counts. Independent assembly metrics and within-lineage analyses remain separate.
+
+For downstream comparisons use the intersection of both carriage masks and recompute the sample counts. These files do not change KOVAR tests automatically. Masking can itself select for better resolved samples. Review per-locus denominators and lineage effects before drawing conclusions.
+
 - samples.tsv and loci.tsv distinguish assigned copies, carrier sample-locus cells, masked carriers and single-copy allele callable cells. Masking applies to alleles. KOVAR cleaner.load uses an all-sample mask for carriage. A zero can therefore enter the production test even when a family was observed without a reliable location.
 - families.tsv separates confidently identified CDS families from candidate memberships and unplaced annotations. Per-locus family_unresolved_cds and family_unplaced repeat family totals and must never be summed over sibling loci. No unique locus attribution exists for those records. An unplaced token counts once per sample record even if it blocks several paths.
 - uncertain_zeros and review.tsv flag zero cells with an unresolved same-family CDS, candidate membership or unplaced family record anywhere in the sample. This broad screen can implicate several siblings. It cannot distinguish which sibling is present or detect upstream omissions without any family evidence. Other zeros remain unverified. Nothing is recoded.
@@ -56,4 +67,4 @@ The audit reads existing overview.html data without executing it. Missing eviden
 
 ## Minimum change
 
-Retain the review flags as sidecar evidence. Compare burden correlations with independent QC within lineages and prevalence strata before considering any production change. A later sensitivity analysis should treat flagged zeros as unknown and report the resulting callable denominators. Do not convert them to presence. Keep assignment, projection and profile defaults unchanged until paired real inputs and complete parity evidence are available.
+Keep the mask alongside the original matrix. Compare burden correlations with independent QC within lineages and prevalence strata before changing production calls. Keep assignment, projection and profile defaults unchanged until paired real inputs and complete parity evidence are available.

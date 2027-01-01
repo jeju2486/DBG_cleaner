@@ -130,9 +130,25 @@ def option(key):
 
 def execute(args):
     validate(args.maf, args.min_call_rate)
+    root = option("ROOT") or Path.cwd()
+    if args.stage == "carriage":
+        from .carriage import audit
+        if args.clean or args.re_run:
+            raise ValueError("carriage reads a completed graph. Omit --clean and --re-run.")
+        run = (option("OUT") or root / "dbg_cleaner_output" / args.species).resolve()
+        target = (args.carriage_out or root / "dbg_audit" / (args.species + "-carriage")).resolve()
+        if target.is_relative_to(run) or not (run/"graph/graph.json").is_file():
+            raise ValueError("Expected an existing graph and a fresh destination outside the run")
+        target.mkdir(parents=True, exist_ok=False)
+        result, _, _ = audit(run, target, maf=args.maf)
+        (target/"summary.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf8")
+        print(json.dumps(result["carriage_sensitivity"], indent=2))
+        print("Carriage evidence:", target)
+        return
+    if getattr(args, "carriage_out", None):
+        raise ValueError("--carriage-out requires the carriage stage")
     if args.msa_dir is not None and not args.msa_dir.is_dir():
         raise ValueError(f"Missing alignment directory: {args.msa_dir}")
-    root = option("ROOT") or Path.cwd()
     if args.stage == "check" and args.species != "demo":
         if args.clean or args.re_run:
             raise ValueError("--clean and --re-run require run or all")
@@ -312,8 +328,9 @@ def main():
                "MANIFEST, UNITIGS, ANCHORS, POSITIONS or OUT in the environment. "
                "Use PREVIEW=1 for small datasets.")
     parser.add_argument("species", help="Dataset name or demo for the bundled example")
-    parser.add_argument("stage", nargs="?", choices=("check", "run", "all"), default="check",
-                        help="check inputs (default), run the builder, or all for checks, build and preview")
+    parser.add_argument("stage", nargs="?", choices=("check", "run", "all", "carriage"), default="check",
+                        help="check inputs, build, run all steps, or export carriage evidence from an existing graph")
+    parser.add_argument("--carriage-out", type=Path, help="New directory for the read-only carriage stage")
     add_threads(parser)
     policy = parser.add_mutually_exclusive_group()
     policy.add_argument("--clean", action="store_true", help="Rebuild managed outputs (default)")

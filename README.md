@@ -154,6 +154,20 @@ processes a single sample at a time. The parent merges results in manifest
 order. Panaroo indexing, cohort-wide assignment, optional marker mapping and
 output generation remain serial. The graph still needs to fit in memory.
 
+### Export carriage uncertainty from an existing run
+
+From a DBG_cleaner checkout inside the dataset parent directory, run
+
+```bash
+ROOT=.. python -m dbg_cleaner.runner saureus carriage --maf 0.05
+```
+
+This reads a completed, idle graph and writes a new directory at
+`../dbg_audit/saureus-carriage/`. Use `--carriage-out DIR` for another destination.
+No rebuilding, realignment or checkpoint updates occur. See the
+[audit guide](docs/diagnostic-audit.md) for mask interpretation. Existing
+consumers of the original binary matrix continue to see the original calls.
+
 ### Diagnose unresolved coding sequences
 
 Run `python scripts/diagnose_unresolved.py RUN` from the checkout. This

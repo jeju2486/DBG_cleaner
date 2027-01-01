@@ -4,36 +4,10 @@ import csv
 import json
 from collections import Counter, defaultdict
 from pathlib import Path
+import sys
 
-
-def records(stream, *, locus_ids=False):
-    """Stream the original indent=2 graph export one locus, path or unplaced record at a time."""
-    section = None
-    for line in stream:
-        if line.startswith('  "'):
-            section = line.split('"')[1]
-        if section == "anchoring" and line.startswith(('    "initial": [', '    "retained": [')):
-            name = line.split('"')[1]
-            if not line.rstrip().endswith("[]"):
-                for value in stream:
-                    if value.startswith("    ]"):
-                        break
-                    yield name, json.loads(value.rstrip().rstrip(","))
-        if section == "loci" and line.startswith('    "L') and line.rstrip().endswith(": {"):
-            block = ["{"]
-        elif section in {"paths", "unplaced"} and line.rstrip() == "    {":
-            block = [line]
-        else:
-            continue
-        for part in stream:
-            if part.rstrip() in ("    }", "    },"):
-                block.append("}")
-                break
-            block.append(part)
-        record = json.loads("".join(block))
-        if locus_ids and section == "loci":
-            record["locus"] = line.split('"')[1]
-        yield section, record
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from dbg_cleaner.carriage import records
 
 
 def reason(g, path, method):
