@@ -1,4 +1,4 @@
-"""Build a frozen PPanGGOLiN species map and project independent collections."""
+"""Train a PPanGGOLiN map on each dataset's own assemblies and build its graph."""
 import argparse
 import csv
 import json
@@ -8,7 +8,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from . import carriage, ppan_tool, refseq_panel, regions
+from . import carriage, ppan_tool, regions
 from .__main__ import write_graph
 from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
@@ -24,15 +24,11 @@ def label(value):
     return value
 
 
-def discover(root, species, panel, supplied, version="v1"):
+def discover(root, species, supplied):
     if supplied:
         return manifest(supplied.resolve())
-    if panel and species in refseq_panel.TAXA:
-        return refseq_panel.get_panel(root, species, version)
-    if panel and species != "saureus":
-        raise ValueError("Supply --panel-manifest for the complete-genome panel")
-    benchmark = panel or species == "saureus_benchmark"
-    override = None if panel else option("ASSEMBLIES")
+    benchmark = species == "saureus_benchmark"
+    override = option("ASSEMBLIES")
     if benchmark:
         gffs = root/"saureus_benchmark/prokka_gffs"
         assemblies = root/"saureus_benchmark/filtered_fna"
@@ -40,9 +36,8 @@ def discover(root, species, panel, supplied, version="v1"):
         source = root/f"panaroo_{species}_output"
         gffs = source/"bakta" if (source/"bakta").is_dir() else source/"panaroo_gff"
         assemblies = root/"assemblies"/species
-    if not panel:
-        gffs = option("GFF_DIR") or gffs
-        assemblies = override or assemblies
+    gffs = option("GFF_DIR") or gffs
+    assemblies = override or assemblies
     files = index(gffs.resolve(), (".gff3", ".gff"))
     fastas = index(assemblies.resolve(), (".fa", ".fna", ".fasta", ".fas"))
     if not files:
@@ -71,34 +66,38 @@ def dump(file, data):
     file.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf8")
 
 
-def species_map(args, root, folder):
+def species_map(args, folder, samples, hashes):
     """Publish a new directory only after the entire panel has succeeded."""
+    training = "panel" if args.panel_manifest else "independent"
     file = folder/"map.json"
     if folder.exists():
         atlas = json.loads(file.read_bytes())
         expected = atlas.pop("id", None)
         if (atlas.get("schema") != "dbg-species-map-1" or signature(atlas) != expected or
-                atlas["species"] != args.species or
+                atlas["species"] != args.species or atlas.get("training", "panel") != training or
                 atlas["version"] != args.map_version or digest(folder/"pangenome.h5") != atlas["h5"]):
             raise ValueError(f"Invalid or changed map {folder}. Choose a new --map-version.")
         atlas["id"] = expected
-        if args.panel_manifest and fingerprints(manifest(args.panel_manifest.resolve())) != atlas["panel"]:
-            raise ValueError("Panel differs from the published map. Choose a new --map-version.")
-        print("Reusing fixed map:", file)
+        if hashes != atlas["panel"]:
+            raise ValueError(f"Training inputs differ from {file}. Choose a new --map-version.")
+        if training == "independent" and ppan_tool.tool_version() != atlas["tool"]:
+            raise ValueError(f"Use {atlas['tool']} or choose a new --map-version.")
+        for name in hashes:
+            if digest(folder/"tables"/f"{name}.tsv") != atlas["tables"][name]:
+                raise ValueError(f"Changed map table for {name}. Choose a new --map-version.")
+        print(f"Reusing {training} map:", file)
         return atlas
 
-    samples = discover(root, args.species, True, args.panel_manifest, args.map_version)
     if len(samples) < 2:
-        raise ValueError("Supply multiple representative panel genomes")
-    panel = fingerprints(samples)
-    print("Building map from", len(panel), "panel genomes", flush=True)
+        raise ValueError("Training a map requires at least two genomes")
+    print(f"Building {training} map from {len(samples)} genomes:", folder, flush=True)
     check_coordinates(samples, args.threads)
     folder.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=folder.parent) as tmp:
         work = Path(tmp)
         h5, tables = ppan_tool.prepare_tables(samples, work, args.threads)
         atlas = regions.learn(tables, samples)
-        atlas.update(species=args.species, version=args.map_version, panel=panel,
+        atlas.update(species=args.species, version=args.map_version, panel=hashes, training=training,
                      tool=(work/"version.txt").read_text().strip(), h5=digest(h5),
                      tables={s: digest(t) for s,t in tables.items()}, schema="dbg-species-map-1")
         atlas["id"] = signature(atlas)
@@ -160,8 +159,7 @@ def write_catalogue(out, graph, atlas):
     carriage.save(out/"locus_regions.tsv", entries())
 
 
-def collection(args, state, folder, atlas, samples):
-    hashes = fingerprints(samples)
+def collection(args, state, folder, atlas, samples, hashes):
     print("Collection:", state.root, "Samples:", len(samples), flush=True)
     reference = None
     if args.reference:
@@ -208,10 +206,11 @@ def main():
     parser.add_argument("stage", choices=("map", "project", "all"), nargs="?", default="all",
                         help="map only, project through graph and masks, or include alignment and preview")
     parser.add_argument("--map-version", default="v1")
-    parser.add_argument("--collection", help="Separate output label for another collection")
-    parser.add_argument("--panel-manifest", type=Path, default=option("PANEL_MANIFEST"),
-                        help="Override automatic RefSeq or local benchmark panel selection")
-    parser.add_argument("--manifest", type=Path, default=option("MANIFEST"))
+    parser.add_argument("--collection", help="Name another collection within this dataset")
+    parser.add_argument("--panel-manifest", type=Path,
+                        help="Opt into fixed-panel projection instead of independent training")
+    parser.add_argument("--manifest", type=Path, default=option("MANIFEST"),
+                        help="Dataset assemblies and annotations for training and analysis")
     parser.add_argument("--reference", nargs="?", const="auto", metavar="FASTA")
     add_threads(parser)
     thresholds(parser)
@@ -220,22 +219,39 @@ def main():
         validate(args.maf, args.min_call_rate)
         args.root = (option("ROOT") or Path.cwd()).resolve()
         dataset = label(args.species)
-        if dataset == "saureus_benchmark":
-            args.species = "saureus"
-        base = Path(args.species)/label(args.map_version)
+        version = label(args.map_version)
+        name = label(args.collection or dataset)
+        if args.panel_manifest:
+            # Explicit fixed-panel experiments retain the original directory layout.
+            base = Path(dataset)/version
+            result = base/name
+            training = manifest(args.panel_manifest.resolve())
+        else:
+            if option("PANEL_MANIFEST"):
+                print("Ignoring PANEL_MANIFEST for independent training. Use --panel-manifest "
+                      "explicitly for fixed-panel projection.", flush=True)
+            # Keep even v1 away from all earlier shared maps and run receipts.
+            base = Path(dataset)/"independent"
+            if name != dataset:
+                base = Path(dataset)/"independent-collections"/name
+            base = result = base/version
+            training = discover(args.root, dataset, args.manifest)
         folder = args.root/"dbg_species_maps"/base
-        out = args.root/"dbg_ppanggolin_output"/base/label(args.collection or dataset)
-        samples = None
-        if args.stage != "map":
-            samples = discover(args.root, dataset, False, args.manifest)
+        out = args.root/"dbg_ppanggolin_output"/result
+        hashes = fingerprints(training)
+        samples = training
+        if args.panel_manifest and args.stage != "map":
+            samples = discover(args.root, dataset, args.manifest)
             check_coordinates(samples, args.threads)
         with exclusive(folder.parent/(".lock-" + args.map_version)):
-            atlas = species_map(args, args.root, folder)
-        if samples:
+            atlas = species_map(args, folder, training, hashes)
+        if args.stage != "map":
+            if args.panel_manifest:
+                hashes = fingerprints(samples)
             with exclusive(out):
                 state = Run(out, args.species)
                 state.protected = {p.resolve() for a,g,_ in samples.values() for p in (a,g)}
-                collection(args, state, folder, atlas, samples)
+                collection(args, state, folder, atlas, samples, hashes)
     except (ValueError, OSError, csv.Error) as error:
         parser.error(str(error))
 

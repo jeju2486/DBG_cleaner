@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Run directly from the clone inside the dataset root.
+# THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
+# THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria all
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh klebsiella all
-# THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
-# Panel discovery and shared map selection live in dbg_cleaner.ppanggolin.
+# Each dataset trains on its own samples. --manifest sets both training and analysis inputs.
 set -euo pipefail
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 # Also support a copy under the dataset root's scripts/zoo-ardbeg.

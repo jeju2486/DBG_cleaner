@@ -1,9 +1,9 @@
-# Fixed species map with PPanGGOLiN
+# Independent dataset maps with PPanGGOLiN
 
 This is an experimental alternative to the Panaroo workflow. It uses
 [PPanGGOLiN panrgp](https://ppanggolin.readthedocs.io/en/latest/user/RGP/rgpPrediction.html)
-to establish a panel and [projection](https://ppanggolin.readthedocs.io/en/latest/user/projection.html)
-to annotate additional isolates against it. The integration targets
+to learn families and landmarks independently from each dataset. DBG cleaner
+uses the training tables directly for those same isolates. The integration targets
 [PPanGGOLiN 2.3.3](https://github.com/labgem/PPanGGOLiN/tree/2.3.3).
 It does not require Panaroo results or unitigs.
 
@@ -22,12 +22,12 @@ Local discovery uses **every GFF** in the input folder. Check the species and
 completeness of the local benchmark before building its map. For the same
 cohort and ordering as an earlier run, supply its manifest explicitly.
 
-| S. aureus inputs under ROOT | Default |
+| Dataset | Input directories under ROOT |
 |---|---|
-| Panel annotations | saureus_benchmark/prokka_gffs |
-| Panel DNA | saureus_benchmark/filtered_fna |
-| Query annotations | panaroo_saureus_output/bakta if present, otherwise panaroo_saureus_output/panaroo_gff |
-| Query DNA | Embedded GFF FASTA, otherwise assemblies/saureus |
+| saureus | panaroo_saureus_output and assemblies/saureus |
+| saureus_benchmark | saureus_benchmark/prokka_gffs and saureus_benchmark/filtered_fna |
+| neisseria | panaroo_neisseria_output and assemblies/neisseria |
+| klebsiella | panaroo_klebsiella_output and assemblies/klebsiella |
 
 ```bash
 THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
@@ -36,28 +36,17 @@ THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria all
 THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh klebsiella all
 ```
 
-Each command runs independently. Both S. aureus commands share the same
-`dbg_species_maps/saureus/v1/` map. Either can build it first. The benchmark
-command also uses the benchmark GFF and FASTA folders for its query and
-writes to `dbg_ppanggolin_output/saureus/v1/saureus_benchmark/`. Matching
-panel isolates reuse their existing family tables. This is an in-panel
-comparison, so it cannot measure performance on held-out isolates.
+Run in any order. Each command trains on its own dataset. No command
+downloads a training panel. For the three Panaroo input directories the
+runner reads the `bakta` subdirectory if present, otherwise `panaroo_gff`.
+DNA comes from embedded FASTA, the assemblies directory or a matching FNA
+beside the GFF. The benchmark uses its paired local GFF and FASTA files.
 
-For `neisseria` (N. gonorrhoeae) and `klebsiella` (K. pneumoniae), the first
-map build downloads up to 50 current, annotated, complete RefSeq assemblies
-with FASTA and GFF3 using [NCBI Datasets](https://www.ncbi.nlm.nih.gov/datasets/docs/v2/api/rest-api/).
-No extra CLI is required. The runner excludes assemblies flagged as atypical,
-prefers reference assemblies and spreads the remaining selections across
-BioProjects using a deterministic ordering of accessions. The limit bounds
-download size. This is a starter panel with no guarantee of lineage coverage.
-Use `--panel-manifest` for a curated or offline panel.
-
-The runner caches the inputs and `manifest.tsv` under
-`assemblies/reference/panels/<species>/<version>/`. Reuse the same map
-release across cohorts. Fresh downloads can differ as NCBI changes.
-Queries use `panaroo_<species>_output/bakta` if present, otherwise
-`panaroo_<species>_output/panaroo_gff`. DNA comes from the embedded FASTA,
-`assemblies/<species>/` or a matching FNA beside the GFF.
+For a comparison between independently trained maps, match gene sequences
+and conserved neighbours across collections. Family and locus identifiers
+are local to each map. The default display axes can differ, particularly
+for fragmented assemblies. Add `--reference` to both S. aureus commands for
+a common plotting chromosome. It has no role in training or assignment.
 
 The wrapper defaults to 24 threads and the parent of the clone as ROOT.
 An absolute ROOT overrides this. The installed equivalent is
@@ -68,14 +57,16 @@ active environment must also provide the external tool's dependencies.
 
 | Stage | Action |
 |---|---|
-| map | Build the panel once or verify an existing release |
-| project | Ensure the map exists, project, build the graph and export masked carriage |
+| map | Learn a map from the dataset or verify an existing release |
+| project | Ensure the map exists, build the graph and export masked carriage |
 | all | Include alignment, profile filtering, preview and SVG export through the viewer |
 
 The stages automatically reuse compatible products. MAF defaults to 0.05,
-minimum call rate to 1.0. Use a separate collection name for each dataset.
+minimum call rate to 1.0. A changed training set, assembly, annotation,
+circularity declaration or PPanGGOLiN version requires a new `--map-version`.
+Use the same inputs for the map and subsequent analysis stages.
 
-## Other panels and queries
+## Manifests and optional fixed panels
 
 Use the existing DBG tab-separated manifest with a header containing
 `sample`, `assembly`, `gff` and optional `circular`. Paths are relative
@@ -87,27 +78,25 @@ and hyphens. External manifests must use the original assembly contig IDs.
 The adapter requires GFF3 and DNA even though PPanGGOLiN supports additional
 formats.
 
-```bash
-bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus map --panel-manifest panel.tsv
-bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all --manifest cohort.tsv --collection cohort-b
-```
+Use `--manifest cohort.tsv` or MANIFEST to select the same samples for
+training and analysis. GFF_DIR and ASSEMBLIES override directory discovery.
 
-Species outside these presets require a panel manifest on first use. The environment
-equivalents are PANEL_MANIFEST and MANIFEST. GFF_DIR and ASSEMBLIES override
-query directory discovery. Keep map versions distinct using `--map-version v2`
-for a changed panel. Once published, a map is reused even if the discovery
-folders change. Supplying a different explicit panel for an existing
-version is rejected. Panel members included in the query reuse their
-training table only when the original sample fingerprint matches.
+Only an explicit `--panel-manifest panel.tsv` switches to fixed-panel
+[projection](https://ppanggolin.readthedocs.io/en/latest/user/projection.html).
+This mode retains the original `<dataset>/<version>` map layout and
+`<dataset>/<version>/<collection>` results layout. Supply the option on
+every invocation of a fixed-panel experiment. The former PANEL_MANIFEST
+environment variable is ignored with a warning.
 
 ## Outputs
 
-- `dbg_species_maps/<species>/<version>/` contains pangenome.h5, panel tables
-  and map.json. Keep this directory together. Copy the same release for
-  cross-site comparisons. Rebuilding from scratch can change family IDs.
-- `dbg_ppanggolin_output/<species>/<version>/<collection>/` contains the
-  projection tables, graph, carriage, and for all runs the analysis and
-  overview.html. The default version is v1 and collection is the species name.
+- `dbg_species_maps/<dataset>/independent/v1/` contains pangenome.h5,
+  training tables and map.json. Keep this directory together.
+- `dbg_ppanggolin_output/<dataset>/independent/v1/` contains the tables,
+  graph, carriage and, for the `all` stage, analysis and overview.html.
+- `--map-version` changes the final version component. A distinct
+  `--collection NAME` replaces `independent/` with
+  `independent-collections/NAME/` for both maps and results.
 - `graph/locus_regions.tsv` identifies the family, regional ID, oriented
   landmarks, panel support and a specific example interval. Coordinates
   from different example contigs should not be compared as a common axis.

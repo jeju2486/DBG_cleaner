@@ -8,19 +8,20 @@ alleles without establishing any full allele.
 This is a standalone research prototype. It does not prune a de Bruijn graph,
 run association tests, or read or update KOVAR checkpoints.
 
-## Fixed species map (experimental)
+## Independent dataset maps (experimental)
 
 For comparing independent collections, see the [PPanGGOLiN guide](docs/ppanggolin.md).
 From a clone under the dataset root, with PPanGGOLiN 2.3.3 and DBG cleaner
-installed, use the following after checking the complete-genome panel.
+installed, run each dataset separately.
 
 ```bash
 THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
 ```
 
-The first run learns a map from the S. aureus benchmark and projects the
-query collection. Later runs reuse it. The map and analyses have separate
-directories. Use the regional carriage masks for interpretation. The Panaroo
+Each command learns its own map from its own assemblies and annotations.
+The independent maps and analyses are separate from previous shared runs.
+Use the regional carriage masks for interpretation. The Panaroo
 workflow below remains available and is still the default.
 
 ## Install directly with pip
