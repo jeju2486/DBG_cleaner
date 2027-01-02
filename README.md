@@ -130,8 +130,10 @@ The red track counts independently retained SNP-defined allele profiles.
 The tick labels give the original values. **Export SVG** saves the figure
 and legend without the selection marker, controls or isolate details.
 
-Click a locus or search by gene name. Repeated clicks cycle through loci
-at the same position. Search also includes loci without a unique position.
+Click a bar or search by gene name. Dots mark the selected locus's nonzero
+values. Repeated clicks at the same point cycle through bars that overlap
+there. Clicking empty space clears the selection. Search also includes loci
+without a unique position.
 Choose an isolate to see its contig, one-based inclusive coordinates and strand.
 Keep `overview_data/` beside the HTML for all observations. The HTML alone
 includes one example coordinate per locus. Both contain sample identifiers.

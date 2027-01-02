@@ -2,17 +2,55 @@
 import argparse
 import csv
 import json
+from array import array
 from collections import defaultdict
 from pathlib import Path
-from .layout import backbone
+from statistics import median
+
+from .layout import backbone, centre_distance
 from .reference import project, read_reference
+from .regions import windows
+
+
+def regional_offsets(graph):
+    """One fractional centre per single-copy isolate, oriented to the map."""
+    axis = graph["map_axis"]
+    anchors = set(graph["anchoring"]["retained"])
+    starts = {f: span[0] for f, span in axis["positions"].items()}
+    offsets = defaultdict(lambda: array("d"))
+    lengths = defaultdict(lambda: array("I"))
+    for path in graph["paths"]:
+        for a, b, middle in windows(path, anchors):
+            left, right = starts.get(a["family"]), starts.get(b["family"])
+            if not middle or left is None or right is None or left == right:
+                continue
+            distance = centre_distance(a, b, path)
+            for gene in middle:
+                key = gene["locus"]
+                if not key:
+                    continue
+                locus = graph["loci"][key]
+                region = axis["regions"].get(locus["position"])
+                if not region or locus["copies"].get(path["sample"]) != 1:
+                    continue
+                ends = region["left"], region["right"]
+                offset = centre_distance(a, gene, path)
+                if not 0 < offset < distance or ends not in ((left, right), (right, left)):
+                    continue
+                if ends == (right, left):
+                    offset = distance - offset
+                offsets[key].append(offset / distance)
+                lengths[key].append(gene["end"] - gene["start"] + 1)
+    return {k: (median(values), median(lengths[k])) for k, values in offsets.items()}
 
 
 def panel_axis(graph):
-    """Coordinates on one fixed panel replicon, never inferred physical distances."""
+    """Project observed within-interval fractions onto fixed panel landmarks."""
     axis = graph["map_axis"]
     n = axis["length"]
-    positions = {}
+    half = {a: ((b-a) % n + 1)/2 for a, b, _ in axis["positions"].values()}
+    offsets = regional_offsets(graph)
+    positions, intervals = {}, {}
     for k, locus in graph["loci"].items():
         if locus["method"] == "landmark":
             span = axis["positions"].get(locus["family"])
@@ -23,11 +61,18 @@ def panel_axis(graph):
                                     centre=(a-1+length/2)%n, length=length)
         elif locus["position"] in axis["regions"]:
             example = axis["regions"][locus["position"]]
-            a,b = example["left"], example["right"]
-            positions[k] = dict(method="region", start=a, end=b, length=1,
-                                centre=(a-1+((b-a)%n)/2)%n)
+            a, b = example["left"], example["right"]
+            # Unwrap starts first so overlapping landmarks with inverted
+            # centres cannot accidentally span almost the entire chromosome.
+            span = (b-a) % n + half[b] - half[a]
+            if k not in offsets or not 0 < span < n:
+                intervals[k] = [a, b]
+                continue
+            fraction, length = offsets[k]
+            positions[k] = dict(method="region", start=a, end=b, length=length,
+                                centre=(a-1 + half[a] + span * fraction) % n)
     return dict(name=axis["sample"]+" / "+axis["contig"], length=n,
-                panel=True, positions=positions, ambiguous=[])
+                panel=True, positions=positions, intervals=intervals, ambiguous=list(intervals))
 
 
 def write_html(graph, output):

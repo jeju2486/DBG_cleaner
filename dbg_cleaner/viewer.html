@@ -62,6 +62,7 @@ const referenceArc=ref?Object.entries(ref.positions).map(([key,p])=>[key,p.centr
 axis.hidden=!ref;
 if(ref?.panel)axis.options[0].textContent="Species map";
 const placed=new Map(), bands=[];
+const spikeWidth=1.25;
 let rows=[], lastHit=null;
 const red='#bc1a2c', blue='#185fa3', black='#141414';
 const tau=2*Math.PI;
@@ -114,7 +115,7 @@ function place(){
         m.to=Math.min(right,m.angle+m.half);
       }
     });
-    bands.push({start,end,points});
+    bands.push({start,end});
     start=end+gap;
   });
 }
@@ -162,6 +163,7 @@ function referenceAxis(){
 function draw(){
   placed.clear();
   bands.length=0;
+  rows=[];
   lastHit=null;
   plot.setAttribute('aria-label',usingRef()?'Gene carriage and variation on '+ref.name:'Gene carriage and variation in consensus order');
   el('export').disabled=!(usingRef()?referenceArc.length:graph.arcs.length);
@@ -180,6 +182,8 @@ function draw(){
     (hasProfiles?' Alleles are retained SNP profiles.':'')+'</desc>',
     '<rect x="-530" y="-530" width="1060" height="1060" fill="white"/>'];
   rows.forEach(({r,h,color,label,ticks,value,log},i)=>{
+    const glyphs=new Map();
+    rows[i].glyphs=glyphs;
     const max=ticks.at(-1);
     const height=n=>max ? h*(log?Math.log1p(n)/Math.log1p(max):n/max) : 0;
     svg.push('<g fill="'+color+'" font-size="19">',
@@ -196,13 +200,15 @@ function draw(){
       const count=value(graph.loci[key]);
       if(!count)continue;
       const top=+(r+height(count)).toFixed(4);
-      // Interval midpoints can be just 1 bp wide. Keep the true angle and height.
-      if((to-from)*r<1.25) spikes.push('M'+xy(r,angle)+'L'+xy(top,angle));
+      // Share the rendered geometry with hit testing, including subpixel bars.
+      const spike=(to-from)*r<spikeWidth;
+      glyphs.set(key,{top,spike});
+      if(spike) spikes.push('M'+xy(r,angle)+'L'+xy(top,angle));
       else bars.push('M'+xy(r,from)+'L'+xy(top,from)+arc(top,from,to)+'L'+xy(r,to)+arc(r,to,from)+'Z');
     }
     const y=(i-(rows.length-1)/2)*51;
     svg.push('<path d="'+bars.join('')+'"/>',
-      '<path fill="none" stroke="'+color+'" stroke-width="1.25" d="'+spikes.join('')+'"/>',
+      '<path fill="none" stroke="'+color+'" stroke-width="'+spikeWidth+'" d="'+spikes.join('')+'"/>',
       '<g transform="scale('+(usingRef() ? .79 : 1)+')">',
       '<rect x="-140" y="'+(y-3.5)+'" width="30" height="7"/>',
       '<text x="-95" y="'+(y+8.7)+'" font-size="25">'+label+'</text></g></g>');
@@ -245,10 +251,13 @@ function receivePart(name,rows){
   if(graph.loci[active]?.part===name)showRows(rows);
 }
 function locationLabel(key){
+  const interval=ref.intervals?.[key];
+  if(interval)return 'Panel interval · '+fmt(interval[0])+'–'+fmt(interval[1])+' bp';
   const p=ref.positions[key];
   if(!p)return '';
   if(p.method==='panel')return 'Panel landmark · '+fmt(p.start)+'–'+fmt(p.end)+' bp';
-  if(p.method==='region')return 'Panel interval · '+fmt(p.start)+'–'+fmt(p.end)+' bp';
+  if(p.method==='region')return 'Estimated ≈'+fmt(Math.floor(p.centre)+1)+' bp · between landmarks at '+
+    fmt(p.start)+' and '+fmt(p.end)+' bp';
   if(p.method==='exact')return 'Reference · '+fmt(p.start)+'–'+fmt(p.end)+' bp ('+p.strand+')';
   if(p.method==='near')return 'Approximate · near '+names.get(p.anchor)+' (one flank)';
   return 'Inferred · between '+names.get(p.left)+' and '+names.get(p.right)+
@@ -259,23 +268,29 @@ function inspect(key){
   el('info').hidden=!key;
   const marker=el('selection');
   if(marker)marker.replaceChildren();
-  if(!key)return;
+  if(!key){choice.selectedIndex=-1;return;}
   choice.value=key;
   const locus=graph.loci[key], position=placed.get(key);
   if(position){
     const a=position.angle;
     marker.innerHTML='<path d="M'+xy(509,a)+'L'+xy(527,a-.014)+'L'+xy(527,a+.014)+'Z"/>';
+    for(const row of rows){
+      const glyph=row.glyphs.get(key);
+      if(glyph)marker.insertAdjacentHTML('beforeend','<circle transform="translate('+xy(glyph.top,a)+
+        ')" r="4" fill="'+row.color+'" stroke="white" stroke-width="1.5"/>');
+    }
   }
   el('gene').textContent=names.get(key);
   el('stats').innerHTML='<span style="color:'+red+'">'+alleleName+' <b>'+fmt(locus[alleleField])+'</b></span>'+
     (hasSites?'<span style="color:'+blue+'">SNPs <b>'+fmt(locus.retained)+'</b></span>':'');
   el('location').textContent=usingRef()?locationLabel(key):'';
   const uncertain=usingRef()?refAmbiguous:ambiguous;
-  el('status').textContent=position?'':uncertain.has(key)?'Multiple possible positions':
+  el('status').textContent=position?'':usingRef() && ref.intervals?.[key]?'Within-interval position unresolved':
+    uncertain.has(key)?'Multiple possible positions':
     usingRef()?'No supported reference position':'No shared position';
-  const rows=graph.embedded[locus.part];
-  showRows(rows||(locus.first?[locus.first]:[]));
-  if(!rows && locus.multiple){
+  const observations=graph.embedded[locus.part];
+  showRows(observations||(locus.first?[locus.first]:[]));
+  if(!observations && locus.multiple){
     const script=document.createElement('script');
     script.src='./'+encodeURIComponent(graph.folder)+'/'+locus.part+'.js';
     script.onload=()=>script.remove();
@@ -299,20 +314,31 @@ function choices(preferred){
 el('search').oninput=()=>{lastHit=null;choices();};
 choice.onchange=()=>{lastHit=null;inspect(choice.value);};
 axis.onchange=()=>{draw();inspect(active);};
+function hitsAt(row,radius,angle){
+  const hits=[];
+  const halfWidth=Math.asin(spikeWidth/(2*radius));
+  for(const [key,{top,spike}] of row.glyphs){
+    if(radius>top)continue;
+    const p=placed.get(key), delta=Math.abs(angle-p.angle);
+    if(spike ? delta<=halfWidth : angle>=p.from && angle<=p.to)
+      hits.push({key,delta,top});
+  }
+  return hits.sort((a,b)=>a.delta-b.delta || b.top-a.top).map(hit=>hit.key);
+}
+// Browsers can round click coordinates to whole pixels, crossing narrow bars.
+let pointer=null;
+plot.onpointerup=event=>{pointer=new DOMPoint(event.clientX,event.clientY);};
 plot.onclick=event=>{
-  const {x,y}=new DOMPoint(event.clientX,event.clientY).matrixTransform(plot.getScreenCTM().inverse());
-  const radius=Math.hypot(x,y);
-  if(radius<185 || radius>512)return;
-  const angle=(Math.atan2(x,-y)+tau)%tau;
-  const band=bands.find(b=>angle>=b.start && angle<=b.end);
-  if(!band)return;
-  const hit=band.points.reduce((a,b)=>Math.abs(a.angle-angle)<=Math.abs(b.angle-angle)?a:b);
-  // At a shared angle the tallest bar depends on which ring was clicked.
-  const row=rows.find(t=>radius>=t.r-3 && radius<=t.r+t.h+3);
-  const key=row && (lastHit?.point!==hit || lastHit.row!==row)
-    ? hit.keys.reduce((a,b)=>row.value(graph.loci[b])>row.value(graph.loci[a])?b:a)
-    : hit.keys[(hit.keys.indexOf(active)+1)%hit.keys.length];
-  lastHit={point:hit,row};
+  const point=event.detail && pointer ? pointer : new DOMPoint(event.clientX,event.clientY);
+  pointer=null;
+  const {x,y}=point.matrixTransform(plot.getScreenCTM().inverse());
+  const radius=Math.hypot(x,y), angle=(Math.atan2(x,-y)+tau)%tau;
+  const row=rows.find(t=>radius>=t.r && radius<=t.r+t.h);
+  const hits=row?hitsAt(row,radius,angle):[];
+  if(!hits.length){lastHit=null;inspect(null);return;}
+  const cycle=lastHit?.row===row && lastHit.x===x && lastHit.y===y;
+  const key=hits[cycle?(hits.indexOf(active)+1)%hits.length:0];
+  lastHit={row,x,y};
   if(el('search').value){
     el('search').value='';
     choices(key);

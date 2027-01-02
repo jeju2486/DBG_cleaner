@@ -129,9 +129,15 @@ environment variable is ignored with a warning.
    informative coverage cannot generate a callable absence. A missing
    landmark is conservatively unknown.
 5. The default viewer uses the longest contig of the alphabetically first
-   panel genome as a fixed display axis. Regional features share interval
-   midpoints. Other replicons and unmatched positions remain accessible in
-   the graph. An explicit `--reference` requests the existing separate
+   panel genome as a fixed display axis. Within each landmark pair, the
+   viewer measures each single-copy gene centre as a fraction of the distance
+   between landmark centres, reversing the fraction on reversed paths.
+   It projects the median fraction onto the panel interval and uses the median
+   observed gene length for the bar width. These estimates reflect gene lengths,
+   gaps and overlaps. They need not reproduce any one isolate's gene order.
+   Loci without usable offsets remain searchable with their interval only.
+   Other replicons and unmatched positions remain accessible in the graph.
+   An explicit `--reference` requests the existing separate
    chromosome projection instead. No plotting coordinate changes calls.
 
 This is a heuristic for region identity. Compare shared isolates across

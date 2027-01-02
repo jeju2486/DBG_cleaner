@@ -10,10 +10,30 @@ import unittest
 from unittest.mock import patch
 
 from dbg_cleaner import ppanggolin
+from dbg_cleaner.preview import panel_axis
 from dbg_cleaner.synthetic import generate
 
 
 class FixedMap(unittest.TestCase):
+    def test_panel_offsets_across_origin_and_reversed_contig(self):
+        def path(sample, order, starts, circular):
+            return dict(sample=sample, length=1000, circular=circular, occurrences=[
+                dict(family=f, locus=f, ordinal=i+1, start=s, end=s+19, kind="CDS", flags=[])
+                for i, (f, s) in enumerate(zip(order, starts))])
+
+        graph = dict(
+            anchoring=dict(retained=["A", "B"]),
+            map_axis=dict(sample="p", contig="c", length=1000,
+                          positions={"A": [901, 920, "+"], "B": [101, 120, "+"]},
+                          regions={"r": dict(left=901, right=101)}),
+            paths=[path("p", "YBAX", [51, 101, 901, 951], True),
+                   path("q", "BYXA", [1, 51, 151, 201], False)],
+            loci={k: dict(method="regional", position="r", copies={"p": 1, "q": 1})
+                  for k in "XY"})
+        positions = panel_axis(graph)["positions"]
+        self.assertEqual([positions[k]["centre"] for k in "XY"], [960, 60])
+        self.assertEqual(positions["X"]["length"], 20)
+
     def test_reordered_insertion_duplicate_and_break(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
