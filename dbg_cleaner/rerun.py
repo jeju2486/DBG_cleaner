@@ -19,8 +19,13 @@ PRODUCTS = {
     "analysis": r"analysis/(settings\.json|(variants|patterns|pattern_masks|pattern_sources|profiles|profile_masks|profile_sources|locus_summary|sensitivity)\.tsv)",
     "summary": r"graph/summary\.json|run\.log",
     "preview": r"overview\.html|overview_data/[lu][0-9]+\.js",
+    "families": r"(carriage|carriage_states|carriage_callable|association_callable|allele_callable|"
+                r"copy_counts|families|allele_index|uncertain|regional_negative|sample_qc)\.tsv|alleles\.tsv\.gz",
 }
+PRODUCTS["families"] += "|" + PRODUCTS["alignments"]
+PRODUCTS["family_analysis"] = PRODUCTS["analysis"] + r"|summary\.json"
 DEPENDENTS = {
+    "families": ("family_analysis",),
     "projection": ("graph", "alignments", "analysis", "summary", "preview", "carriage"),
     "graph": ("alignments", "analysis", "summary", "preview", "carriage"),
     "alignments": ("analysis", "summary", "preview"),
@@ -36,8 +41,8 @@ def digest(path):
     return h.hexdigest()
 
 
-def signature(*values, sources=()):
-    code = [digest(Path(__file__).with_name(name)) for name in sources]
+def signature(*values, sources=(), source_prefix=()):
+    code = list(source_prefix) + [digest(Path(__file__).with_name(name)) for name in sources]
     return hashlib.sha256(json.dumps([values, code], sort_keys=True).encode()).hexdigest()
 
 

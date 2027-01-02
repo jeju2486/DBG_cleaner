@@ -8,7 +8,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from . import carriage, ppan_tool, regions
+from . import carriage, family, ppan_tool, regions
 from .__main__ import write_graph
 from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
@@ -159,15 +159,33 @@ def write_catalogue(out, graph, atlas):
     carriage.save(out/"locus_regions.tsv", entries())
 
 
+def regional_key(state):
+    """The family export does not change any regional writer or its inputs."""
+    sources = ["regions.py", "graph.py", "inputs.py", "anchors.py", "__main__.py",
+               "markers.py", "parallel.py"]
+    projection = state.stages["projection"]
+    # Previous runners signed their entire CLI as the first graph dependency.
+    # Accept those exact keys only with identical projection and builder hashes.
+    old = state.stages.get("graph", {}).get("key")
+    if old:
+        for cli in (
+            "744b0755ae5c658154d9426c333c98b8efbc060bac5af24761257d194d11b34e",  # ed19446
+            "e13ba7e00db1515d27306b6f086d7357b41bec5b8e204ee8570372dab42abea5",  # 09ab915
+            "34236712ab8efc7ef9f4ffdb003305f0772a5bac0a3bdf600544745a69c16caf",  # fccef50
+            "d13924ae89ebe36bbff933d87dbd2775b5c8f922768e5def6daa53724703d2d9",  # 677cae9
+        ):
+            if old == signature(projection, sources=sources, source_prefix=[cli]):
+                return old
+    return signature(projection, "regional-catalogue-v1", sources=sources)
+
+
 def collection(args, state, folder, atlas, samples, hashes):
     print("Collection:", state.root, "Samples:", len(samples), flush=True)
     reference = None
     if args.reference:
         _, reference = resolve_reference(args.reference, args.species, args.root)
     tables = project_tables(state, samples, hashes, atlas, folder, args.threads)
-    graph_key = signature(state.stages["projection"], sources=[
-        "ppanggolin.py", "regions.py", "graph.py", "inputs.py", "anchors.py",
-        "__main__.py", "markers.py", "parallel.py"])
+    graph_key = regional_key(state)
     graph = None
     if not state.matches("graph", graph_key):
         start = perf_counter()
@@ -233,8 +251,10 @@ def flat_run(out, dataset, atlas, hashes):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", help="neisseria, klebsiella, saureus, saureus_benchmark or a custom dataset")
-    parser.add_argument("stage", choices=("map", "project", "all"), nargs="?", default="all",
-                        help="map only, project through graph and masks, or include alignment and preview")
+    parser.add_argument("stage", choices=("map", "project", "family", "all"), nargs="?", default="all",
+                        help="map, regional project, family from an existing run, or all including both analyses")
+    parser.add_argument("--family-eligibility", type=Path, metavar="TSV",
+                        help="Validated outcome-independent family/sample eligibility (family or all)")
     parser.add_argument("--map-version", default="v1")
     parser.add_argument("--collection", help="Name another collection within this dataset")
     parser.add_argument("--panel-manifest", type=Path,
@@ -244,9 +264,9 @@ def main():
     parser.add_argument("--reference", nargs="?", const="auto", metavar="FASTA")
     add_threads(parser)
     thresholds(parser)
+    parser.set_defaults(maf=None, min_call_rate=None)
     args = parser.parse_args()
     try:
-        validate(args.maf, args.min_call_rate)
         args.root = (option("ROOT") or Path.cwd()).resolve()
         dataset = label(args.species)
         version = label(args.map_version)
@@ -255,7 +275,6 @@ def main():
             # Explicit fixed panels retain the original map layout.
             base = Path(dataset)/version
             result = base/name
-            training = manifest(args.panel_manifest.resolve())
         else:
             if option("PANEL_MANIFEST"):
                 print("Ignoring PANEL_MANIFEST for independent training. Use --panel-manifest "
@@ -265,10 +284,26 @@ def main():
             if name != dataset:
                 base = Path(dataset)/"independent-collections"/name
             base = result = base/version
-            training = discover(args.root, dataset, args.manifest)
         folder = args.root/"dbg_species_maps"/base
         flat = version == "v1" and name == dataset
         out = args.root/"dbg_ppanggolin_output"/(dataset if flat else result)
+        if args.family_eligibility and args.stage not in ("family", "all"):
+            raise ValueError("--family-eligibility requires family or all")
+        settings = out/"analysis/settings.json"
+        defaults = json.loads(settings.read_bytes()) if args.stage == "family" and settings.exists() else {}
+        if args.maf is None:
+            args.maf = defaults.get("maf", .05)
+        if args.min_call_rate is None:
+            args.min_call_rate = defaults.get("min_call_rate", 1.0)
+        validate(args.maf, args.min_call_rate)
+        if args.stage == "family":
+            if not (out/"carriage/summary.json").is_file():
+                raise ValueError(f"No completed regional run in {out}. Run project or all first.")
+            with exclusive(out):
+                family.run(out, args)
+            return
+        training = (manifest(args.panel_manifest.resolve()) if args.panel_manifest
+                    else discover(args.root, dataset, args.manifest))
         hashes = fingerprints(training)
         samples = training
         if args.panel_manifest and args.stage != "map":
@@ -283,6 +318,8 @@ def main():
                 state = flat_run(out, dataset, atlas, hashes) if flat else Run(out, dataset)
                 state.protected = {p.resolve() for a,g,_ in samples.values() for p in (a,g)}
                 collection(args, state, folder, atlas, samples, hashes)
+                if args.stage == "all":
+                    family.run(out, args)
     except (ValueError, OSError, csv.Error) as error:
         parser.error(str(error))
 

@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # Run directly from the clone inside the dataset root.
+# Existing regional run, family calls and alignments only (no map or graph rebuild):
+# THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus family
+# Full pipeline including separate family and regional results:
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus all
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria all

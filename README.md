@@ -21,8 +21,17 @@ THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus_benchmark all
 
 Each command learns its own map from its own assemblies and annotations.
 The independent maps and analyses are separate from previous shared runs.
-Use the regional carriage masks for interpretation. The Panaroo
-workflow below remains available and is still the default.
+The `all` stage writes family calls and allele profiles under `family/`
+alongside the regional results. To add them to an existing PPanGGOLiN run
+without rebuilding its graph, run
+
+```bash
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus family
+```
+
+Read [family evidence and eligibility](docs/ppanggolin.md#family-evidence-and-eligibility)
+before interpreting non-detection or comparing association support.
+The Panaroo workflow below remains available and is still the default.
 
 ## Install directly with pip
 

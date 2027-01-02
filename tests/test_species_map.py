@@ -43,6 +43,9 @@ class FixedMap(unittest.TestCase):
                       "tandem": ["F A X X B C D E U"], "mismatch": ["F A B C D E U"]}
             generate(root/"panel", panel)
             generate(root/"query", cohort)
+            # The separated X is a distinct intact allele without either flank.
+            fasta = root/"query/fragment.fa"
+            fasta.write_text(fasta.read_text().replace("ATGCTTGGTTAA", "ATGCTCGGTTAA"))
             calls = []
 
             def simulate(command, *options, **kwargs):
@@ -76,9 +79,9 @@ class FixedMap(unittest.TestCase):
                         if name == "mismatch":
                             emit(["extra", "ctg1", 30, 39, "+", "novel", 1, "cloud", "", ""])
 
-            def run(collection, manifest, stage):
+            def run(collection, manifest, stage, *extra):
                 argv = ["cmd", "toy", stage, "--collection", collection, "--threads", "1",
-                        "--panel-manifest", str(root/"panel/manifest.tsv"), "--manifest", str(manifest)]
+                        "--panel-manifest", str(root/"panel/manifest.tsv"), "--manifest", str(manifest), *extra]
                 with patch.dict(os.environ, ROOT=tmp), patch("sys.argv", argv), redirect_stdout(StringIO()), \
                      patch.object(ppanggolin.ppan_tool, "_run", simulate):
                     ppanggolin.main()
@@ -91,7 +94,8 @@ class FixedMap(unittest.TestCase):
             self.assertEqual(calls, ["panrgp", "write_genomes", "projection"])
             with (out/"carriage/carriage_states.tsv").open() as f:
                 states = {r["id"]: r for r in csv.DictReader(f, delimiter="\t")}
-            graph = json.loads((out/"graph/graph.json").read_bytes())
+            original = (out/"graph/graph.json").read_bytes()
+            graph = json.loads(original)
             x = [k for k,v in graph["loci"].items() if v["family"] == "X"]
             self.assertEqual(len(x), 2)
             a,b = sorted(x, key=lambda k: states[k]["shared"], reverse=True)
@@ -99,6 +103,34 @@ class FixedMap(unittest.TestCase):
             self.assertEqual([states[b][s] for s in cohort], ["0","1","0","0","NA","0","0"])
             self.assertIn("tandem", graph["loci"][a]["masked_carriers"])
             self.assertEqual(graph["loci"][a]["copies"]["tandem"], 2)
+
+            def read(name):
+                with (out/"family"/(name+".tsv")).open() as stream:
+                    return list(csv.DictReader(stream, delimiter="\t"))
+
+            def row(name):
+                return next(r for r in read(name) if r["id"] == key)
+
+            key = next(r["id"] for r in read("families") if r["family"] == "X")
+            self.assertEqual([row("carriage_states")[s] for s in cohort], ["1","1","1","0","1","1","NA"])
+            self.assertEqual([row("allele_callable")[s] for s in cohort], ["1","0","1","0","1","0","0"])
+            self.assertEqual(row("association_callable")["fragment"], "0")
+            self.assertEqual(row("copy_counts")["other"], "2")
+            x_summary = next(r for r in read("analysis/locus_summary") if r["locus"] == key)
+            self.assertEqual(x_summary["retained_profiles"], "2")
+            receipt = (out/".dbg-cleaner.json").read_bytes()
+            eligibility = root/"eligibility.tsv"
+            with eligibility.open("w", newline="") as stream:
+                emit = csv.writer(stream, delimiter="\t").writerow
+                emit(["map_id","family",*cohort])
+                emit([graph["species_map"]["id"],"X",0,1,1,1,1,1,1])
+            run("first", root/"unused.tsv", "family", "--family-eligibility", str(eligibility))
+            self.assertEqual(row("carriage_states")["shared"], "1")
+            self.assertEqual(row("association_callable")["shared"], "0")
+            self.assertEqual(row("association_callable")["fragment"], "1")
+            self.assertEqual(row("carriage_states")["mismatch"], "0")
+            self.assertEqual((out/".dbg-cleaner.json").read_bytes(), receipt)
+            self.assertEqual((out/"graph/graph.json").read_bytes(), original)
             reduced = root/"query/reduced.tsv"
             reduced.write_text("\n".join(source.read_text().splitlines()[:2]) + "\n")
             second = run("second", reduced, "project")

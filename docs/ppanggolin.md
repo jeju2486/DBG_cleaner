@@ -59,12 +59,97 @@ active environment must also provide the external tool's dependencies.
 |---|---|
 | map | Learn a map from the dataset or verify an existing release |
 | project | Ensure the map exists, build the graph and export masked carriage |
-| all | Include alignment, profile filtering, preview and SVG export through the viewer |
+| family | Read an existing regional run and write family calls, alignments, profiles and comparison |
+| all | Run both the regional workflow including the viewer and the family analysis |
 
 The stages automatically reuse compatible products. MAF defaults to 0.05,
 minimum call rate to 1.0. A changed training set, assembly, annotation,
 circularity declaration or PPanGGOLiN version requires a new `--map-version`.
 Use the same inputs for the map and subsequent analysis stages.
+
+## Family evidence and eligibility
+
+With an existing `project` or `all` result, run this from the clone
+
+```bash
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus family
+```
+
+This command uses the saved regional files. It needs neither raw assemblies
+nor a new PPanGGOLiN run. For nondefault layouts pass the same collection,
+map version and panel options used to select the run. It inherits the
+regional analysis thresholds if present, unless overridden. It checks map
+identity, sample order, matrix hashes and available receipts, and writes
+only to `family/` under the run directory. That directory has its own
+receipt. Changing MAF or call rate reuses the family alignments.
+
+### How to interpret the files
+
+- `carriage_states.tsv` is the primary observation matrix. A reliable
+  PPanGGOLiN CDS match anywhere gives **1**, including an occurrence without
+  a regional assignment. Strand and intact sequence are required. A tied
+  position or unknown region alone does not disqualify a match. Fragmentary,
+  ambiguous, pseudogene or conflicting evidence alone gives **NA**.
+  Detection describes an annotated family, without establishing function.
+- Without external validation, **0** is a conservative inference. The family
+  must have at least one represented locus, all its represented loci must
+  have callable negative evidence, and no candidate or reliable hit may
+  conflict. A family with no mapped locus still retains reliable positives.
+  Unobserved regions and new insertion sites remain limitations.
+- `carriage.tsv` contains positive bits. Use `carriage_callable.tsv` to
+  distinguish zero from NA. `regional_negative.tsv` records the conservative
+  negative evidence and `uncertain.tsv` flags questionable or competing hits.
+  A reliable positive can coexist with a questionable additional copy.
+- `families.tsv` maps the family feature ID to its PPanGGOLiN family and
+  regional locus IDs. `copy_counts.tsv` counts matched CDS records including
+  flagged ones. A split gene can generate more than one record. Query-only
+  labels without a stable panel family remain on the regional paths.
+- `alleles.tsv.gz` records exact sequence presence, including repeated copies.
+  `allele_index.tsv` links each allele to the original oriented sequence ID
+  in `graph/graph.json`. `allele_callable.tsv` requires one reliable CDS
+  anywhere in the sample and no competing evidence. Identical copies retain
+  their sequence and count but are excluded from single-copy comparisons.
+- `alignments/` and `analysis/` use the same alignment and filtering rules
+  as the regional workflow. Their locus IDs refer to family features.
+  Profiles use all call-rate-passing variable SNP columns before independent
+  SNP and profile frequency filtering. The viewer and KOVAR inputs remain
+  regional. No family occurrence acquires an inferred physical coordinate.
+
+### Association support
+
+Counting positives anywhere while only counting well-covered negatives
+can distort estimated prevalence. For the default comparison,
+`association_callable.tsv` requires regional callability at every represented
+locus for both states. This conservative comparison can still lose information
+in fragmented samples. A recovered positive remains in the observation
+matrix even when excluded from that comparison.
+
+For a calibrated comparison, supply `--family-eligibility eligibility.tsv`
+to `family` or `all`. This optional TSV starts with `map_id`, `family` and
+one column per isolate in exact graph order. Use the full map ID and the
+PPanGGOLiN family name from `families.tsv`. Set 1 only where an independently
+validated detection procedure supports either outcome for that family and
+sample. Set 0 otherwise. Omitted families have no eligible samples.
+This replaces the regional eligibility criterion. An eligible non-detection
+without conflicting evidence becomes an inferred zero, even without a
+mapped region. Ineligible negatives remain NA and ineligible positives
+remain observed but excluded from association support. The mask does not
+change the independent sequence calls.
+
+The runner validates the file structure, not the biological calibration.
+Determine eligibility independently of the observed carriage outcome, for
+example from held-out paired complete and fragmented genomes with matched
+annotation conditions. Check family-specific errors and lineage effects.
+`sample_qc.tsv` reports graph path count, length, N50 and CDS flags as
+diagnostics. N50 alone does not certify absence.
+
+In `family/summary.json`, compare `regional_support`,
+`family_observation_support` and `family_association_support`. Counts refer
+to different feature definitions. They describe MAF retention, distinct masks,
+40 observations per state and carriage pairs with at least 20 in each of
+the four joint cells. These are support checks before distance filtering,
+without significance testing. `recovered_positive` counts reliable
+family–isolate detections with no positive regional locus for that family.
 
 ## Manifests and optional fixed panels
 
