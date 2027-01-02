@@ -12,6 +12,7 @@ from . import carriage, eligibility, family, ppan_tool, regions
 from .__main__ import write_graph
 from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
+from .preview import write_html
 from .reference import resolve_reference
 from .rerun import Run, digest, exclusive, signature
 from .runner import check_coordinates, cohort_preview, finish_pipeline, index, option, unique
@@ -256,10 +257,64 @@ def family_analysis(out, args):
     if args.experimental_eligibility:
         old = Run(out/"family", args.species).stages.get("families", {})
         if old.get("eligibility_sha256"):
-            raise ValueError("Preserve this externally calibrated run. Use a separate collection for comparison.")
+            raise ValueError("Supply the previous --family-eligibility file or use a separate collection.")
     family.run(out, args)
     if args.experimental_eligibility:
         eligibility.compare(out / "family", args)
+    root = out/"family"
+    state = Run(root, args.species)
+    source = root/"experimental" if args.experimental_eligibility else root
+    report = json.loads((source/"summary.json").read_bytes())
+    policy = "experimental" if args.experimental_eligibility else report["policy"]
+    support = report["experimental"] if args.experimental_eligibility else report["family_association_support"]
+    stage = "experimental" if args.experimental_eligibility else "family_analysis"
+    key = signature(policy, state.stages[stage]["key"])
+    if not state.matches("current", key):
+        with TemporaryDirectory(dir=root) as tmp:
+            current = Path(tmp)/"current"
+            current.mkdir()
+            for name in ("association_callable.tsv", "carriage_states.tsv"):
+                copyfile(source/name, current/name)
+            dump(current/"summary.json", dict(policy=policy, map_id=report["map_id"],
+                 samples=report["samples"], maf=report["maf"], support=support))
+            state.publish("current", key, Path(tmp))
+    print("Selected family calls:", policy, root/"current", flush=True)
+
+
+def family_view(out, args):
+    """Reuse the freshly rendered regional geometry and isolate coordinate files."""
+    state = Run(out, args.species)
+    if not state.path.exists():
+        state = Run(out/"preview", args.species)
+    page = state.product("preview", "overview.html")
+    data = page.read_text(encoding="utf8").partition("const graph=")[2]
+    graph, _ = json.JSONDecoder().raw_decode(data.lstrip())
+    root = out/"family"
+    current = root/"current"
+    report = json.loads((current/"summary.json").read_bytes())
+    samples = graph["samples"]
+    masks = carriage.matrix(current/"association_callable.tsv", samples)
+    calls = carriage.matrix(root/"carriage.tsv", samples)
+    families = {}
+    for row in carriage.rows(root/"analysis/locus_summary.tsv"):
+        k = row["locus"]
+        families[row["family"]] = dict(count=(calls[k] & masks[k]).bit_count(),
+            eligible=masks[k].bit_count(), profiles=int(row["retained_profiles"]),
+            retained=int(row["retained_sites"]))
+    represented = set()
+    for locus in graph["loci"].values():
+        name = locus["family"]
+        locus.update(families[name])
+        represented.add(name)
+    graph.update(familyPolicy=report["policy"], maf=report["maf"],
+                 unplacedFamilies=len(families.keys() - represented))
+    with TemporaryDirectory(dir=state.root) as tmp:
+        updated = Path(tmp)/page.name
+        write_html(graph, updated)
+        updated.replace(page)
+    # Keep the geometry cache key used by the regional carriage audit.
+    state.stages["preview"]["files"][page.name] = digest(page)
+    state.save()
 
 
 def main():
@@ -269,7 +324,9 @@ def main():
                         help="map, regional project, family from an existing run, or all including both analyses")
     policy = parser.add_mutually_exclusive_group()
     policy.add_argument("--experimental-eligibility", action="store_true",
-                        help="Compare estimated family eligibility with conservative support")
+                        help="Use estimated family eligibility (default, uncalibrated)")
+    policy.add_argument("--conservative", action="store_true",
+                        help="Require all known regions callable for family association support")
     policy.add_argument("--family-eligibility", type=Path, metavar="TSV",
                         help="Validated outcome-independent family/sample eligibility (family or all)")
     parser.add_argument("--re-run", action="store_true",
@@ -314,8 +371,9 @@ def main():
         folder = args.root/"dbg_species_maps"/base
         flat = version == "v1" and name == dataset
         out = args.root/"dbg_ppanggolin_output"/(dataset if flat else result)
-        if (args.family_eligibility or args.experimental_eligibility) and args.stage not in ("family", "all"):
+        if (args.family_eligibility or args.experimental_eligibility or args.conservative) and args.stage not in ("family", "all"):
             raise ValueError("Family eligibility requires family or all")
+        args.experimental_eligibility = not (args.family_eligibility or args.conservative)
         settings = out/"analysis/settings.json"
         if args.re_run and (out/"family/analysis/settings.json").is_file():
             settings = out/"family/analysis/settings.json"
@@ -332,6 +390,7 @@ def main():
                 family_analysis(out, args)
                 if args.re_run:
                     cohort_preview(Run(out, dataset), None, preview_reference(args), force=True)
+                    family_view(out, args)
             return
         training = (manifest(args.panel_manifest.resolve()) if args.panel_manifest
                     else discover(args.root, dataset, args.manifest))
@@ -351,6 +410,7 @@ def main():
                 collection(args, state, folder, atlas, samples, hashes)
                 if args.stage == "all":
                     family_analysis(out, args)
+                    family_view(out, args)
     except (ValueError, OSError, csv.Error) as error:
         parser.error(str(error))
 

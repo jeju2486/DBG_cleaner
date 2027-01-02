@@ -100,6 +100,10 @@ class FixedMap(unittest.TestCase):
             source = root/"query/manifest.tsv"
             out = run("first", source, "all")
             overview = (out/"overview.html").read_bytes()
+            self.assertIn(b'"familyPolicy":"experimental"', overview)
+            current = out/"family/current"
+            self.assertEqual((current/"association_callable.tsv").read_bytes(),
+                             (out/"family/experimental/association_callable.tsv").read_bytes())
             with patch("dbg_cleaner.runner.render_cohort", wraps=render_cohort) as render:
                 run("first", source, "all")
                 render.assert_called_once()
@@ -157,7 +161,13 @@ class FixedMap(unittest.TestCase):
             self.assertEqual(row("association_callable")["shared"], "0")
             self.assertEqual(row("association_callable")["fragment"], "1")
             self.assertEqual(row("carriage_states")["mismatch"], "0")
-            self.assertEqual((out/".dbg-cleaner.json").read_bytes(), receipt)
+            before = json.loads(receipt)["stages"]
+            after = json.loads((out/".dbg-cleaner.json").read_bytes())["stages"]
+            self.assertNotEqual(before.pop("preview"), after.pop("preview"))
+            self.assertEqual(before, after)
+            self.assertEqual(json.loads((current/"summary.json").read_bytes())["policy"], "external_eligibility")
+            run("first", source, "all", "--conservative")
+            self.assertIn(b'"familyPolicy":"all_known_regions_callable"', (out/"overview.html").read_bytes())
             self.assertEqual((out/"graph/graph.json").read_bytes(), original)
             reduced = root/"query/reduced.tsv"
             reduced.write_text("\n".join(source.read_text().splitlines()[:2]) + "\n")

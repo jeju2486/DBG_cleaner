@@ -161,16 +161,37 @@ annotation conditions. Check family-specific errors and lineage effects.
 `sample_qc.tsv` reports graph path count, length, N50 and CDS flags as
 diagnostics. N50 alone does not certify absence.
 
+### Default family outputs and visualisation
+
+The PPanGGOLiN runner selects experimental eligibility by default for
+`all`, `family` and `--re-run`. Use `--conservative` for the all-regions
+rule or `--family-eligibility TSV` for external eligibility. Repeat the
+desired option on each invocation. Existing externally calibrated runs
+require their original file on resume.
+
+Read **family/current/summary.json** for the selected policy and support.
+Use `family/current/carriage_states.tsv` together with
+`family/current/association_callable.tsv`. Positive observations outside
+the mask are excluded from testing. The original regional files and the
+baseline `family/summary.json` retain their previous meanings.
+
+On `all` and `--re-run`, `overview.html` displays family positives as a
+percentage of eligible isolates. A missing bar can mean zero or NA.
+Inspect the denominator to distinguish them. Family SNP and allele counts
+use the independent family sequence analysis. Repeated positions share
+family totals. Isolate coordinates still describe the selected regional
+locus. Families without regional loci remain in the matrices only.
+Plain `family` updates matrices without refreshing the viewer.
+
 ### Experimental eligibility without paired calibration
 
 From the clone, run
 
 ```bash
-THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria --re-run --compact --experimental-eligibility
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria --re-run --compact
 ```
 
-For new data use `all --experimental-eligibility`. Plain `family` also
-accepts the flag. The default conservative outputs stay in `family/`.
+For new data use `all`. The conservative comparison stays in `family/`.
 The comparison goes to `family/experimental/`. Use a separate collection
 for externally calibrated runs. Do not use this estimate as calibration.
 

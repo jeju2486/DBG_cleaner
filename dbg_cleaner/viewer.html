@@ -35,6 +35,7 @@ label{display:block;margin:18px 0 6px;font-size:14px}
 <option value="consensus">Consensus order</option>
 </select>
 <h1>Inspect a locus</h1>
+<div id="policy"></div>
 <input type="search" id="search" placeholder="Find a gene" aria-label="Find a gene">
 <select id="choice" aria-label="Locus"></select>
 <div id="info" aria-live="polite">
@@ -54,6 +55,11 @@ const graph=/*GRAPH_DATA*/;
 const el=id=>document.getElementById(id);
 const plot=el('plot'), choice=el('choice'), sample=el('sample');
 const keys=Object.keys(graph.loci), ambiguous=new Set(graph.ambiguous);
+const familyMode=Boolean(graph.familyPolicy);
+const policyName=graph.familyPolicy==='experimental'?'Experimental · uncalibrated':
+  graph.familyPolicy==='external_eligibility'?'External eligibility':'Conservative';
+if(familyMode)el('policy').textContent=policyName+' · Family totals at regional positions · '+
+  graph.unplacedFamilies+' families without a regional locus';
 const ref=graph.reference, axis=el('axis');
 const usingRef=()=>ref && axis.value==='reference';
 const refAmbiguous=new Set(ref?.ambiguous);
@@ -132,12 +138,12 @@ function tracks(){
   }
   if(sites<10 && sites>1) snpTicks.push(1);
   if(sites) snpTicks.push(sites);
-  const rows=[{r:421,h:85,color:red,label:hasProfiles?'Alleles per locus':'Original alleles',
+  const rows=[{r:421,h:85,color:red,label:familyMode?'Alleles per family':hasProfiles?'Alleles per locus':'Original alleles',
                ticks:linear(alleles),value:l=>l[alleleField]}];
-  if(hasSites)rows.push({r:295,h:96,color:blue,label:'SNPs per locus (log)',
+  if(hasSites)rows.push({r:295,h:96,color:blue,label:familyMode?'SNPs per family (log)':'SNPs per locus (log)',
                          ticks:snpTicks,value:l=>l.retained,log:true});
-  rows.push({r:193,h:hasSites?72:198,color:black,label:'Gene carriage (%)',
-             ticks:[0,50,100],value:l=>100*l.count/graph.samples.length});
+  rows.push({r:193,h:hasSites?72:198,color:black,label:familyMode?'Eligible carriers (%)':'Gene carriage (%)',
+             ticks:[0,50,100],value:l=>l.eligible===0?null:100*l.count/(l.eligible??graph.samples.length)});
   return rows;
 }
 
@@ -215,6 +221,7 @@ function draw(){
   });
   const ruler=usingRef()?referenceAxis():null;
   if(ruler)svg.push(ruler.svg);
+  if(familyMode)svg.push('<text text-anchor="middle" y="55" font-size="14">'+policyName+'</text>');
   plot.innerHTML=svg.join('')+'<g id="selection"></g>';
   if(ruler){
     const label=el('ref-name');
@@ -284,6 +291,12 @@ function inspect(key){
   el('stats').innerHTML='<span style="color:'+red+'">'+alleleName+' <b>'+fmt(locus[alleleField])+'</b></span>'+
     (hasSites?'<span style="color:'+blue+'">SNPs <b>'+fmt(locus.retained)+'</b></span>':'');
   el('location').textContent=usingRef()?locationLabel(key):'';
+  if(familyMode){
+    const info=document.createElement('span');
+    info.textContent=(locus.eligible?fmt(locus.count)+' / '+fmt(locus.eligible)+' eligible isolates':'Carriage NA · no eligible isolates')+
+      (copies.get(locus.family)>1?' · Shared across '+copies.get(locus.family)+' loci':'');
+    el('stats').append(info);
+  }
   const uncertain=usingRef()?refAmbiguous:ambiguous;
   el('status').textContent=position?'':usingRef() && ref.intervals?.[key]?'Within-interval position unresolved':
     uncertain.has(key)?'Multiple possible positions':

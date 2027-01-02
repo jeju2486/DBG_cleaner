@@ -25,9 +25,11 @@ PRODUCTS = {
 PRODUCTS["families"] += r"|alignments\.zip|" + PRODUCTS["alignments"]
 PRODUCTS["family_analysis"] = PRODUCTS["analysis"] + r"|summary\.json"
 PRODUCTS["experimental"] = r"experimental/(summary\.json|(association_callable|carriage_states|evidence|samples)\.tsv)"
+PRODUCTS["current"] = r"current/(summary\.json|(association_callable|carriage_states)\.tsv)"
 DEPENDENTS = {
-    "families": ("family_analysis", "experimental"),
-    "family_analysis": ("experimental",),
+    "families": ("family_analysis", "experimental", "current"),
+    "family_analysis": ("experimental", "current"),
+    "experimental": ("current",),
     "projection": ("graph", "alignments", "analysis", "summary", "preview", "carriage"),
     "graph": ("alignments", "analysis", "summary", "preview", "carriage"),
     "alignments": ("analysis", "summary", "preview"),
