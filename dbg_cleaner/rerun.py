@@ -22,7 +22,7 @@ PRODUCTS = {
     "families": r"(carriage|carriage_states|carriage_callable|association_callable|allele_callable|"
                 r"copy_counts|families|allele_index|uncertain|regional_negative|sample_qc)\.tsv|alleles\.tsv\.gz",
 }
-PRODUCTS["families"] += "|" + PRODUCTS["alignments"]
+PRODUCTS["families"] += r"|alignments\.zip|" + PRODUCTS["alignments"]
 PRODUCTS["family_analysis"] = PRODUCTS["analysis"] + r"|summary\.json"
 DEPENDENTS = {
     "families": ("family_analysis",),

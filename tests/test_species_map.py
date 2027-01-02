@@ -119,6 +119,15 @@ class FixedMap(unittest.TestCase):
             x_summary = next(r for r in read("analysis/locus_summary") if r["locus"] == key)
             self.assertEqual(x_summary["retained_profiles"], "2")
             receipt = (out/".dbg-cleaner.json").read_bytes()
+            run("first", root/"unused.tsv", "all", "--re-run", "--compact")
+            archive = out/"family/alignments.zip"
+            self.assertFalse((out/"family/alignments").exists())
+            cache = archive.read_bytes()
+            with patch("dbg_cleaner.family.collect", side_effect=AssertionError("unexpected rebuild")):
+                run("first", source, "family", "--re-run", "--maf", "0.1")
+                run("first", source, "family", "--re-run")
+            self.assertEqual(cache, archive.read_bytes())
+            self.assertEqual(json.loads((out/"family/summary.json").read_bytes())["maf"], 0.1)
             eligibility = root/"eligibility.tsv"
             with eligibility.open("w", newline="") as stream:
                 emit = csv.writer(stream, delimiter="\t").writerow

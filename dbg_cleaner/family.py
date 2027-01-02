@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from zipfile import Path as ZipPath, ZIP_DEFLATED, ZipFile
 
 from .alignment import align
 from .carriage import matrix, records, rows, save
@@ -288,6 +289,41 @@ def inputs(root, dataset):
     return map_id, samples, files
 
 
+def compact_alignments(state):
+    """Archive only receipt-owned family alignments after a successful analysis."""
+    stage = state.stages["families"]
+    files = stage["files"]
+    packed = {name:h for name,h in files.items() if name.startswith("alignments/")}
+    if not packed:
+        return
+    archive = state.product("families", "alignments.zip")
+    if archive.exists():
+        raise ValueError(f"Refusing to overwrite {archive}")
+    with TemporaryDirectory(dir=state.root) as tmp:
+        path = Path(tmp)/archive.name
+        with ZipFile(path, "x", compression=ZIP_DEFLATED, compresslevel=1) as z:
+            for name in packed:
+                z.write(state.product("families", name), name)
+        with ZipFile(path) as z:
+            for name, expected in packed.items():
+                if hashlib.sha256(z.read(name)).hexdigest() != expected:
+                    raise ValueError(f"Alignment changed while packing: {name}")
+        files[archive.name] = digest(path)
+        path.rename(archive)
+    stage["packed"] = packed
+    for name in packed:
+        del files[name]
+    state.save()
+    for name, expected in packed.items():
+        path = state.product("families", name)
+        if digest(path) == expected:
+            path.unlink()
+    folder = state.root/"alignments"
+    if not any(folder.iterdir()):
+        folder.rmdir()
+    print("Packed family alignments:", archive)
+
+
 def run(root, args):
     """Called under the existing dataset lock. Only publish into family/."""
     import pymafft
@@ -303,10 +339,17 @@ def run(root, args):
     evidence = digest(eligibility_path) if eligibility_path else None
     state = Run(dest, args.species)
     old = state.stages.get("families", {})
+    if args.re_run and old.get("eligibility_sha256") and evidence is None:
+        raise ValueError("Supply the previous --family-eligibility file to resume this calibrated run.")
     if old.get("map_id", map_id) != map_id:
         raise ValueError("Existing family calls belong to a different map. Choose a separate collection.")
     build = signature(files, evidence, pymafft.__version__,
                       sources=["family.py", "alignment.py", "carriage.py"])
+    # 042a649 exported identical calls and alignments before ZIP support.
+    legacy = signature(files, evidence, pymafft.__version__, sources=["alignment.py", "carriage.py"],
+                       source_prefix=["1ef75d6584777d15ccdf74c180369fbc2fc53252f1187479442ec5b961b14f3e"])
+    if old.get("key") == legacy:
+        build = legacy
     calls = matrix(root/"graph/carriage.tsv", samples)
     masks = matrix(root/"carriage/carriage_callable.tsv", samples)
     if not state.matches("families", build):
@@ -323,12 +366,19 @@ def run(root, args):
         del families, sequences
 
     stage = state.stages["families"]
-    key = signature(build, stage["files"], args.maf, args.min_call_rate, sources=["variation.py"])
+    # Packing is a storage change only. Preserve the logical analysis key.
+    logical = {name:h for name,h in stage["files"].items() if name != "alignments.zip"}
+    logical.update(stage.get("packed", {}))
+    key = signature(build, logical, args.maf, args.min_call_rate, sources=["variation.py"])
     if not state.matches("family_analysis", key):
         start = perf_counter()
         with TemporaryDirectory(dir=dest) as tmp:
             out = Path(tmp)
-            counts = filter_cache(dest/"alignments", out/"analysis", args.maf, args.min_call_rate)
+            with ExitStack() as stack:
+                cache = dest/"alignments"
+                if stage.get("packed"):
+                    cache = ZipPath(stack.enter_context(ZipFile(dest/"alignments.zip")))/"alignments"
+                counts = filter_cache(cache, out/"analysis", args.maf, args.min_call_rate)
             family_calls = matrix(dest/"carriage.tsv", samples)
             family_masks = matrix(dest/"carriage_callable.tsv", samples)
             association = matrix(dest/"association_callable.tsv", samples)
@@ -342,5 +392,7 @@ def run(root, args):
                           calls_alignment_seconds=stage["seconds"], analysis_seconds=perf_counter()-start)
             (out/"summary.json").write_text(json.dumps(report, indent=2)+"\n", encoding="utf8")
             state.publish("family_analysis", key, out)
+    if args.compact or old.get("packed"):
+        compact_alignments(state)
     print("Family calls:", dest/"carriage_states.tsv")
     print("Family comparison:", dest/"summary.json")

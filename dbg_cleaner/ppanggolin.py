@@ -255,6 +255,10 @@ def main():
                         help="map, regional project, family from an existing run, or all including both analyses")
     parser.add_argument("--family-eligibility", type=Path, metavar="TSV",
                         help="Validated outcome-independent family/sample eligibility (family or all)")
+    parser.add_argument("--re-run", action="store_true",
+                        help="Resume family analysis from the existing regional run only")
+    parser.add_argument("--compact", action="store_true",
+                        help="Keep family alignments in a single reusable ZIP file")
     parser.add_argument("--map-version", default="v1")
     parser.add_argument("--collection", help="Name another collection within this dataset")
     parser.add_argument("--panel-manifest", type=Path,
@@ -267,6 +271,12 @@ def main():
     parser.set_defaults(maf=None, min_call_rate=None)
     args = parser.parse_args()
     try:
+        if args.re_run:
+            if args.stage not in ("family", "all"):
+                raise ValueError("--re-run requires an existing regional run, not map or project")
+            args.stage = "family"
+        if args.compact and args.stage not in ("family", "all"):
+            raise ValueError("--compact requires family or all")
         args.root = (option("ROOT") or Path.cwd()).resolve()
         dataset = label(args.species)
         version = label(args.map_version)
@@ -290,6 +300,8 @@ def main():
         if args.family_eligibility and args.stage not in ("family", "all"):
             raise ValueError("--family-eligibility requires family or all")
         settings = out/"analysis/settings.json"
+        if args.re_run and (out/"family/analysis/settings.json").is_file():
+            settings = out/"family/analysis/settings.json"
         defaults = json.loads(settings.read_bytes()) if args.stage == "family" and settings.exists() else {}
         if args.maf is None:
             args.maf = defaults.get("maf", .05)

@@ -72,7 +72,7 @@ Use the same inputs for the map and subsequent analysis stages.
 With an existing `project` or `all` result, run this from the clone
 
 ```bash
-THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus family
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus --re-run --compact
 ```
 
 This command uses the saved regional files. It needs neither raw assemblies
@@ -82,6 +82,16 @@ regional analysis thresholds if present, unless overridden. It checks map
 identity, sample order, matrix hashes and available receipts, and writes
 only to `family/` under the run directory. That directory has its own
 receipt. Changing MAF or call rate reuses the family alignments.
+
+`--re-run` selects the family stage, even with `all`. It stops if the
+regional output is missing. It reuses the previous family thresholds when
+available. For a calibrated run, supply the previous `--family-eligibility`
+file again. Without family results, the first pass computes them once.
+
+`--compact` verifies and packs the generated family alignment files into
+`family/alignments.zip` before removing their loose copies. Subsequent runs
+can filter directly from the archive. Keep it and both hidden receipts.
+The command leaves regional outputs and untracked files alone.
 
 ### How to interpret the files
 
