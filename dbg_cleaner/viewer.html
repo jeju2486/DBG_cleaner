@@ -62,6 +62,7 @@ const referenceArc=ref?Object.entries(ref.positions).map(([key,p])=>[key,p.centr
 axis.hidden=!ref;
 if(ref?.panel)axis.options[0].textContent="Species map";
 const placed=new Map(), bands=[];
+let rows=[], lastHit=null;
 const red='#bc1a2c', blue='#185fa3', black='#141414';
 const tau=2*Math.PI;
 const hasProfiles=graph.loci[keys[0]]?.profiles!=null;
@@ -119,25 +120,23 @@ function place(){
 }
 
 function tracks(){
-  const peak=field=>Array.from(placed.keys()).reduce((m,k)=>Math.max(m,graph.loci[k][field]),1);
-  const alleles=peak(alleleField), sites=hasSites?peak('retained'):1;
-  const unit=10**Math.floor(Math.log10(sites));
-  const ceiling=Math.ceil(sites/unit)*unit;
-  const linear=n=>n===1?[0,1]:[0,Math.floor(n/2),n];
+  const peak=field=>Array.from(placed.keys()).reduce((m,k)=>Math.max(m,graph.loci[k][field]),0);
+  const alleles=peak(alleleField), sites=hasSites?peak('retained'):0;
+  const linear=n=>n===0?[0]:n===1?[0,1]:[0,Math.floor(n/2),n];
   const snpTicks=[0];
-  for(let n=10;n<ceiling;n*=10){
-    const y=Math.log1p(n)/Math.log1p(ceiling);
-    const previous=Math.log1p(snpTicks.at(-1))/Math.log1p(ceiling);
+  for(let n=10;n<sites;n*=10){
+    const y=Math.log1p(n)/Math.log1p(sites);
+    const previous=Math.log1p(snpTicks.at(-1))/Math.log1p(sites);
     if(y<.78 && y-previous>.22) snpTicks.push(n);
   }
-  if(ceiling<10 && ceiling>1) snpTicks.push(1);
-  snpTicks.push(ceiling);
+  if(sites<10 && sites>1) snpTicks.push(1);
+  if(sites) snpTicks.push(sites);
   const rows=[{r:421,h:85,color:red,label:hasProfiles?'Alleles per locus':'Original alleles',
-               ticks:linear(alleles),fraction:l=>l[alleleField]/alleles}];
+               ticks:linear(alleles),value:l=>l[alleleField]}];
   if(hasSites)rows.push({r:295,h:96,color:blue,label:'SNPs per locus (log)',
-                         ticks:snpTicks,fraction:l=>Math.log1p(l.retained)/Math.log1p(ceiling),log:true});
+                         ticks:snpTicks,value:l=>l.retained,log:true});
   rows.push({r:193,h:hasSites?72:198,color:black,label:'Gene carriage (%)',
-             ticks:[0,50,100],fraction:l=>l.count/graph.samples.length});
+             ticks:[0,50,100],value:l=>100*l.count/graph.samples.length});
   return rows;
 }
 
@@ -163,6 +162,7 @@ function referenceAxis(){
 function draw(){
   placed.clear();
   bands.length=0;
+  lastHit=null;
   plot.setAttribute('aria-label',usingRef()?'Gene carriage and variation on '+ref.name:'Gene carriage and variation in consensus order');
   el('export').disabled=!(usingRef()?referenceArc.length:graph.arcs.length);
   if(el('export').disabled){
@@ -171,7 +171,7 @@ function draw(){
     return;
   }
   place();
-  const rows=tracks();
+  rows=tracks();
   const svg=['<title>Gene carriage and variation</title>',
     '<desc>'+placed.size+' of '+keys.length+' loci across '+graph.samples.length+
     ' isolates. '+(usingRef()?'Chromosome positions include inferred neighbourhoods.':
@@ -179,26 +179,30 @@ function draw(){
     (hasSites?' SNP heights use log(1 + count). MAF threshold '+graph.maf+'.':'')+
     (hasProfiles?' Alleles are retained SNP profiles.':'')+'</desc>',
     '<rect x="-530" y="-530" width="1060" height="1060" fill="white"/>'];
-  rows.forEach(({r,h,color,label,ticks,fraction,log},i)=>{
+  rows.forEach(({r,h,color,label,ticks,value,log},i)=>{
+    const max=ticks.at(-1);
+    const height=n=>max ? h*(log?Math.log1p(n)/Math.log1p(max):n/max) : 0;
     svg.push('<g fill="'+color+'" font-size="19">',
-      '<path stroke="'+color+'" stroke-width="1.7" d="M-25,-'+r+'v-'+h+'"/>');
+      '<path stroke="'+color+'" stroke-width="1.7" d="M-25,-'+r+'v-'+height(max)+'"/>');
     for(const tick of ticks){
-      const max=ticks.at(-1);
-      const radius=r+h*(log?Math.log1p(tick)/Math.log1p(max):tick/max);
+      const radius=r+height(tick);
       const guides=bands.map(b=>'M'+xy(radius,b.start)+arc(radius,b.start,b.end)).join('');
       svg.push('<path stroke="'+color+'" opacity="'+(tick ? .22 : .95)+'" fill="none" d="'+guides+'"/>',
         '<path stroke="'+color+'" stroke-width="1.7" d="M-25,-'+radius+'h7"/>',
         '<text x="-13" y="'+(7-radius)+'">'+tick+'</text>');
     }
-    const bars=[];
-    for(const [key,{from,to}] of placed){
-      const value=fraction(graph.loci[key]);
-      if(!value)continue;
-      const top=+(r+h*value).toFixed(4);
-      bars.push('M'+xy(r,from)+'L'+xy(top,from)+arc(top,from,to)+'L'+xy(r,to)+arc(r,to,from)+'Z');
+    const bars=[], spikes=[];
+    for(const [key,{from,to,angle}] of placed){
+      const count=value(graph.loci[key]);
+      if(!count)continue;
+      const top=+(r+height(count)).toFixed(4);
+      // Interval midpoints can be just 1 bp wide. Keep the true angle and height.
+      if((to-from)*r<1.25) spikes.push('M'+xy(r,angle)+'L'+xy(top,angle));
+      else bars.push('M'+xy(r,from)+'L'+xy(top,from)+arc(top,from,to)+'L'+xy(r,to)+arc(r,to,from)+'Z');
     }
     const y=(i-(rows.length-1)/2)*51;
     svg.push('<path d="'+bars.join('')+'"/>',
+      '<path fill="none" stroke="'+color+'" stroke-width="1.25" d="'+spikes.join('')+'"/>',
       '<g transform="scale('+(usingRef() ? .79 : 1)+')">',
       '<rect x="-140" y="'+(y-3.5)+'" width="30" height="7"/>',
       '<text x="-95" y="'+(y+8.7)+'" font-size="25">'+label+'</text></g></g>');
@@ -260,8 +264,7 @@ function inspect(key){
   const locus=graph.loci[key], position=placed.get(key);
   if(position){
     const a=position.angle;
-    marker.innerHTML='<path stroke="white" stroke-width="5" d="M'+xy(185,a)+'L'+xy(512,a)+'"/>'+
-      '<path stroke="black" stroke-width="2" d="M'+xy(185,a)+'L'+xy(512,a)+'"/>';
+    marker.innerHTML='<path d="M'+xy(509,a)+'L'+xy(527,a-.014)+'L'+xy(527,a+.014)+'Z"/>';
   }
   el('gene').textContent=names.get(key);
   el('stats').innerHTML='<span style="color:'+red+'">'+alleleName+' <b>'+fmt(locus[alleleField])+'</b></span>'+
@@ -293,8 +296,8 @@ function choices(preferred){
   if(!choice.length)choice.add(new Option('No matching gene',''));
   inspect(preferred||choice.value);
 }
-el('search').oninput=()=>choices();
-choice.onchange=()=>inspect(choice.value);
+el('search').oninput=()=>{lastHit=null;choices();};
+choice.onchange=()=>{lastHit=null;inspect(choice.value);};
 axis.onchange=()=>{draw();inspect(active);};
 plot.onclick=event=>{
   const {x,y}=new DOMPoint(event.clientX,event.clientY).matrixTransform(plot.getScreenCTM().inverse());
@@ -304,7 +307,12 @@ plot.onclick=event=>{
   const band=bands.find(b=>angle>=b.start && angle<=b.end);
   if(!band)return;
   const hit=band.points.reduce((a,b)=>Math.abs(a.angle-angle)<=Math.abs(b.angle-angle)?a:b);
-  const key=hit.keys[(hit.keys.indexOf(active)+1)%hit.keys.length];
+  // At a shared angle the tallest bar depends on which ring was clicked.
+  const row=rows.find(t=>radius>=t.r-3 && radius<=t.r+t.h+3);
+  const key=row && (lastHit?.point!==hit || lastHit.row!==row)
+    ? hit.keys.reduce((a,b)=>row.value(graph.loci[b])>row.value(graph.loci[a])?b:a)
+    : hit.keys[(hit.keys.indexOf(active)+1)%hit.keys.length];
+  lastHit={point:hit,row};
   if(el('search').value){
     el('search').value='';
     choices(key);
