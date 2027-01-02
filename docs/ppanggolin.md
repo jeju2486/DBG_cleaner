@@ -83,8 +83,7 @@ training and analysis. GFF_DIR and ASSEMBLIES override directory discovery.
 
 Only an explicit `--panel-manifest panel.tsv` switches to fixed-panel
 [projection](https://ppanggolin.readthedocs.io/en/latest/user/projection.html).
-This mode retains the original `<dataset>/<version>` map layout and
-`<dataset>/<version>/<collection>` results layout. Supply the option on
+This mode retains the original `<dataset>/<version>` map layout. Supply the option on
 every invocation of a fixed-panel experiment. The former PANEL_MANIFEST
 environment variable is ignored with a warning.
 
@@ -92,11 +91,18 @@ environment variable is ignored with a warning.
 
 - `dbg_species_maps/<dataset>/independent/v1/` contains pangenome.h5,
   training tables and map.json. Keep this directory together.
-- `dbg_ppanggolin_output/<dataset>/independent/v1/` contains the tables,
-  graph, carriage and, for the `all` stage, analysis and overview.html.
-- `--map-version` changes the final version component. A distinct
-  `--collection NAME` replaces `independent/` with
-  `independent-collections/NAME/` for both maps and results.
+- Default results go directly into `dbg_ppanggolin_output/<dataset>/` for
+  both modes. For example, `saureus all` writes
+  `dbg_ppanggolin_output/saureus/overview.html` alongside the tables,
+  graph, carriage and analysis directories.
+- Keep the hidden `.dbg-cleaner.json` receipt with manually moved outputs.
+  If left in `v1/<dataset>/` or `independent/v1/`, the runner can recover it
+  when the map, inputs and all recorded files match. A conflicting run in
+  the flat folder stops the runner before it replaces results.
+- Other versions or distinct named collections keep separate nested outputs
+  under the dataset directory. Independent runs use `independent/<version>/`
+  or `independent-collections/<name>/<version>/`. Fixed panels use
+  `<version>/<collection>/`.
 - `graph/locus_regions.tsv` identifies the family, regional ID, oriented
   landmarks, panel support and a specific example interval. Coordinates
   from different example contigs should not be compared as a common axis.

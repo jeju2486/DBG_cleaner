@@ -200,6 +200,36 @@ def collection(args, state, folder, atlas, samples, hashes):
     print("Carriage:", state.root/"carriage/carriage_states.tsv")
 
 
+def flat_run(out, dataset, atlas, hashes):
+    """Recognize manually moved results without adopting unrelated files."""
+    state = Run(out, dataset)
+    if not state.path.exists() and any((out/p).exists() for p in
+                                       ("projection", "graph", "analysis", "carriage", "overview.html")):
+        # A shell move using '*' leaves .dbg-cleaner.json in the previous folder.
+        for old in (out/"independent"/"v1", out/"v1"/dataset):
+            if not (old/state.path.name).is_file():
+                continue
+            previous = Run(old, dataset)
+            projection = previous.stages.get("projection", {})
+            if projection.get("map_id") != atlas["id"] or projection.get("inputs") != hashes:
+                continue
+            state.stages = previous.stages
+            if all(stage.get("key") and state.matches(name, stage["key"])
+                   for name, stage in state.stages.items()):
+                state.save()
+                print("Recovered matching receipt from", previous.path)
+                break
+        else:
+            raise ValueError(f"Results in {out} have no matching .dbg-cleaner.json. "
+                             "Restore the original receipt or use --collection NAME.")
+    previous = state.stages.get("projection", {})
+    if previous.get("map_id") and (previous["map_id"] != atlas["id"] or
+                                   previous.get("inputs") != hashes):
+        raise ValueError(f"{out} contains a different map or dataset. Existing results preserved. "
+                         "Use --collection NAME for a separate run.")
+    return state
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", help="neisseria, klebsiella, saureus, saureus_benchmark or a custom dataset")
@@ -222,7 +252,7 @@ def main():
         version = label(args.map_version)
         name = label(args.collection or dataset)
         if args.panel_manifest:
-            # Explicit fixed-panel experiments retain the original directory layout.
+            # Explicit fixed panels retain the original map layout.
             base = Path(dataset)/version
             result = base/name
             training = manifest(args.panel_manifest.resolve())
@@ -237,7 +267,8 @@ def main():
             base = result = base/version
             training = discover(args.root, dataset, args.manifest)
         folder = args.root/"dbg_species_maps"/base
-        out = args.root/"dbg_ppanggolin_output"/result
+        flat = version == "v1" and name == dataset
+        out = args.root/"dbg_ppanggolin_output"/(dataset if flat else result)
         hashes = fingerprints(training)
         samples = training
         if args.panel_manifest and args.stage != "map":
@@ -249,7 +280,7 @@ def main():
             if args.panel_manifest:
                 hashes = fingerprints(samples)
             with exclusive(out):
-                state = Run(out, args.species)
+                state = flat_run(out, dataset, atlas, hashes) if flat else Run(out, dataset)
                 state.protected = {p.resolve() for a,g,_ in samples.values() for p in (a,g)}
                 collection(args, state, folder, atlas, samples, hashes)
     except (ValueError, OSError, csv.Error) as error:
