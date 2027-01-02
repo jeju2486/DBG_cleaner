@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run directly from the clone inside the dataset root.
 # Both all and --re-run regenerate overview.html and overview_data/ automatically.
+# Compare experimental eligibility with the default using saved family results:
+# THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria --re-run --compact --experimental-eligibility
 # Resume existing results and keep the family alignment cache in one file:
 # THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh saureus --re-run --compact
 # Existing regional run, family calls and alignments only (no map or graph rebuild):

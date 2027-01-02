@@ -10,11 +10,21 @@ import unittest
 from unittest.mock import patch
 
 from dbg_cleaner import ppanggolin
+from dbg_cleaner.eligibility import estimate
 from dbg_cleaner.preview import panel_axis, render_cohort
 from dbg_cleaner.synthetic import generate
 
 
 class FixedMap(unittest.TestCase):
+    def test_held_out_eligibility(self):
+        qc = [dict(graph_bp=100000, graph_paths=p, span_pass=1) for p in (1, 1, 50, 1)]
+        train = list(range(4, 24))
+        item = dict(locus="x", rows=["A"*1000], members=[train])
+        positive = sum(1 << i for i in train)
+        for held_calls in (0, 1, 15):
+            self.assertEqual(estimate(item, qc, [(0, 15, range(4))], positive | held_calls,
+                                      8, lambda row: None), 3)
+
     def test_panel_offsets_across_origin_and_reversed_contig(self):
         def path(sample, order, starts, circular):
             return dict(sample=sample, length=1000, circular=circular, occurrences=[
@@ -130,7 +140,10 @@ class FixedMap(unittest.TestCase):
             self.assertFalse((out/"family/alignments").exists())
             cache = archive.read_bytes()
             with patch("dbg_cleaner.family.collect", side_effect=AssertionError("unexpected rebuild")):
-                run("first", source, "family", "--re-run", "--maf", "0.1")
+                run("first", source, "family", "--re-run", "--maf", "0.1", "--experimental-eligibility")
+                comparison = json.loads((out/"family/experimental/summary.json").read_bytes())
+                self.assertEqual(comparison["experimental"]["callable"], 0)
+                self.assertGreater(comparison["conservative"]["callable"], 0)
                 run("first", source, "family", "--re-run")
             self.assertEqual(cache, archive.read_bytes())
             self.assertEqual(json.loads((out/"family/summary.json").read_bytes())["maf"], 0.1)

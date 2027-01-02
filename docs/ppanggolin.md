@@ -161,6 +161,45 @@ annotation conditions. Check family-specific errors and lineage effects.
 `sample_qc.tsv` reports graph path count, length, N50 and CDS flags as
 diagnostics. N50 alone does not certify absence.
 
+### Experimental eligibility without paired calibration
+
+From the clone, run
+
+```bash
+THREADS=24 bash scripts/zoo-ardbeg/run_ppanggolin.sh neisseria --re-run --compact --experimental-eligibility
+```
+
+For new data use `all --experimental-eligibility`. Plain `family` also
+accepts the flag. The default conservative outputs stay in `family/`.
+The comparison goes to `family/experimental/`. Use a separate collection
+for externally calibrated runs. Do not use this estimate as calibration.
+
+The following are provisional screening choices, independent of the MAF
+and pair support thresholds. SHA-256 of the sample ID (first eight bytes,
+big endian, modulo five) assigns a held-out fold. For each fold use only
+the other folds to estimate family length and evidence quality.
+
+* Require 20 intact single-copy carriers in training. At most 5% of training
+  samples with any detection or conflict may have conflicting evidence.
+* Require the test assembly span to reach 95% of the training median.
+  Estimate exposure to breaks as path count times (training 95th percentile
+  CDS length in bp minus one) divided by assembly span. Require at most 0.05.
+* Exclude conflicting records from both association states. Keep observed
+  positives in `carriage_states.tsv` regardless of eligibility. Infer zero
+  only for eligible non-detections. Other non-detections remain NA.
+
+Use `association_callable.tsv` with those states. Inspect `samples.tsv` for
+span and fold, `evidence.tsv` for training counts and length, and
+`summary.json` for paired policy totals on the same samples. The comparison
+uses the existing regional graph and family alignments. A cached comparison
+can remain after a plain run with unchanged inputs.
+
+Uniform breaks are a simplifying assumption. Span cannot establish genome
+completeness, and undetected genes leave no conflict record. Related isolates
+can share folds or occur across folds. These checks cannot rule out systematic
+missingness. Before adoption compare false absences and induced covariance
+in paired complete and fragmented assemblies, including lineage controls.
+
 In `family/summary.json`, compare `regional_support`,
 `family_observation_support` and `family_association_support`. Counts refer
 to different feature definitions. They describe MAF retention, distinct masks,

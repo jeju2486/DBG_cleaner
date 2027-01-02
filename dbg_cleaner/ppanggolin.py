@@ -8,7 +8,7 @@ from shutil import copyfile
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from . import carriage, family, ppan_tool, regions
+from . import carriage, eligibility, family, ppan_tool, regions
 from .__main__ import write_graph
 from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
@@ -252,12 +252,25 @@ def flat_run(out, dataset, atlas, hashes):
     return state
 
 
+def family_analysis(out, args):
+    if args.experimental_eligibility:
+        old = Run(out/"family", args.species).stages.get("families", {})
+        if old.get("eligibility_sha256"):
+            raise ValueError("Preserve this externally calibrated run. Use a separate collection for comparison.")
+    family.run(out, args)
+    if args.experimental_eligibility:
+        eligibility.compare(out / "family", args)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("species", help="neisseria, klebsiella, saureus, saureus_benchmark or a custom dataset")
     parser.add_argument("stage", choices=("map", "project", "family", "all"), nargs="?", default="all",
                         help="map, regional project, family from an existing run, or all including both analyses")
-    parser.add_argument("--family-eligibility", type=Path, metavar="TSV",
+    policy = parser.add_mutually_exclusive_group()
+    policy.add_argument("--experimental-eligibility", action="store_true",
+                        help="Compare estimated family eligibility with conservative support")
+    policy.add_argument("--family-eligibility", type=Path, metavar="TSV",
                         help="Validated outcome-independent family/sample eligibility (family or all)")
     parser.add_argument("--re-run", action="store_true",
                         help="Resume family analysis and refresh overview.html from saved regional results")
@@ -301,8 +314,8 @@ def main():
         folder = args.root/"dbg_species_maps"/base
         flat = version == "v1" and name == dataset
         out = args.root/"dbg_ppanggolin_output"/(dataset if flat else result)
-        if args.family_eligibility and args.stage not in ("family", "all"):
-            raise ValueError("--family-eligibility requires family or all")
+        if (args.family_eligibility or args.experimental_eligibility) and args.stage not in ("family", "all"):
+            raise ValueError("Family eligibility requires family or all")
         settings = out/"analysis/settings.json"
         if args.re_run and (out/"family/analysis/settings.json").is_file():
             settings = out/"family/analysis/settings.json"
@@ -316,7 +329,7 @@ def main():
             if not (out/"carriage/summary.json").is_file():
                 raise ValueError(f"No completed regional run in {out}. Run project or all first.")
             with exclusive(out):
-                family.run(out, args)
+                family_analysis(out, args)
                 if args.re_run:
                     cohort_preview(Run(out, dataset), None, preview_reference(args), force=True)
             return
@@ -337,7 +350,7 @@ def main():
                 state.protected = {p.resolve() for a,g,_ in samples.values() for p in (a,g)}
                 collection(args, state, folder, atlas, samples, hashes)
                 if args.stage == "all":
-                    family.run(out, args)
+                    family_analysis(out, args)
     except (ValueError, OSError, csv.Error) as error:
         parser.error(str(error))
 
