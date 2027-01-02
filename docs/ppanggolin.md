@@ -79,11 +79,19 @@ This command uses the saved regional files. It needs neither raw assemblies
 nor a new PPanGGOLiN run. For nondefault layouts pass the same collection,
 map version and panel options used to select the run. It inherits the
 regional analysis thresholds if present, unless overridden. It checks map
-identity, sample order, matrix hashes and available receipts, and writes
-only to `family/` under the run directory. That directory has its own
+identity, sample order, matrix hashes and available receipts. Family
+outputs go to `family/` under the run directory. That directory has its own
 receipt. Changing MAF or call rate reuses the family alignments.
 
-`--re-run` selects the family stage, even with `all`. It stops if the
+Both `all` and `--re-run` regenerate `overview.html` and `overview_data/`
+with the current peak scaling and overlap controls, even on a cache hit.
+The viewer uses the regional graph and its regional SNP and profile counts
+when available. Repeat `--reference` for an explicit reference axis.
+If a moved run lacks its regional receipt, `--re-run` writes the viewer
+under `preview/` to preserve untracked files. Use plain `family` to skip rendering.
+
+`--re-run` resumes family analysis without rebuilding the regional graph,
+even with `all`. It stops if the
 regional output is missing. It reuses the previous family thresholds when
 available. For a calibrated run, supply the previous `--family-eligibility`
 file again. Without family results, the first pass computes them once.
@@ -91,7 +99,7 @@ file again. Without family results, the first pass computes them once.
 `--compact` verifies and packs the generated family alignment files into
 `family/alignments.zip` before removing their loose copies. Subsequent runs
 can filter directly from the archive. Keep it and both hidden receipts.
-The command leaves regional outputs and untracked files alone.
+The saved regional graph and analysis files stay unchanged on `--re-run`.
 
 ### How to interpret the files
 

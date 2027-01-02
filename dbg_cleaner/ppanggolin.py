@@ -14,7 +14,7 @@ from .inputs import declared_circles, has_embedded_fasta, manifest
 from .parallel import add_threads
 from .reference import resolve_reference
 from .rerun import Run, digest, exclusive, signature
-from .runner import check_coordinates, finish_pipeline, index, option, unique
+from .runner import check_coordinates, cohort_preview, finish_pipeline, index, option, unique
 from .variation import thresholds, validate
 
 
@@ -179,11 +179,15 @@ def regional_key(state):
     return signature(projection, "regional-catalogue-v1", sources=sources)
 
 
-def collection(args, state, folder, atlas, samples, hashes):
-    print("Collection:", state.root, "Samples:", len(samples), flush=True)
-    reference = None
+def preview_reference(args):
     if args.reference:
         _, reference = resolve_reference(args.reference, args.species, args.root)
+        return reference
+
+
+def collection(args, state, folder, atlas, samples, hashes):
+    print("Collection:", state.root, "Samples:", len(samples), flush=True)
+    reference = preview_reference(args)
     tables = project_tables(state, samples, hashes, atlas, folder, args.threads)
     graph_key = regional_key(state)
     graph = None
@@ -197,7 +201,7 @@ def collection(args, state, folder, atlas, samples, hashes):
             state.publish("graph", graph_key, Path(tmp), summary=summary, checked=True)
         print("Regional graph:", json.dumps(summary, indent=2))
     if args.stage == "all":
-        finish_pipeline(state, args, graph_key, graph, None, [], reference)
+        finish_pipeline(state, args, graph_key, graph, None, [], reference, refresh_preview=True)
     elif "summary" not in state.stages or not state.matches("summary", state.stages["summary"]["key"]):
         summary = state.stages["graph"]["summary"]
         with TemporaryDirectory(dir=state.root) as tmp:
@@ -256,7 +260,7 @@ def main():
     parser.add_argument("--family-eligibility", type=Path, metavar="TSV",
                         help="Validated outcome-independent family/sample eligibility (family or all)")
     parser.add_argument("--re-run", action="store_true",
-                        help="Resume family analysis from the existing regional run only")
+                        help="Resume family analysis and refresh overview.html from saved regional results")
     parser.add_argument("--compact", action="store_true",
                         help="Keep family alignments in a single reusable ZIP file")
     parser.add_argument("--map-version", default="v1")
@@ -313,6 +317,8 @@ def main():
                 raise ValueError(f"No completed regional run in {out}. Run project or all first.")
             with exclusive(out):
                 family.run(out, args)
+                if args.re_run:
+                    cohort_preview(Run(out, dataset), None, preview_reference(args), force=True)
             return
         training = (manifest(args.panel_manifest.resolve()) if args.panel_manifest
                     else discover(args.root, dataset, args.manifest))

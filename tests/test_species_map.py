@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from dbg_cleaner import ppanggolin
-from dbg_cleaner.preview import panel_axis
+from dbg_cleaner.preview import panel_axis, render_cohort
 from dbg_cleaner.synthetic import generate
 
 
@@ -89,8 +89,10 @@ class FixedMap(unittest.TestCase):
 
             source = root/"query/manifest.tsv"
             out = run("first", source, "all")
-            self.assertTrue((out/"overview.html").exists())
-            run("first", source, "all")
+            overview = (out/"overview.html").read_bytes()
+            with patch("dbg_cleaner.runner.render_cohort", wraps=render_cohort) as render:
+                run("first", source, "all")
+                render.assert_called_once()
             self.assertEqual(calls, ["panrgp", "write_genomes", "projection"])
             with (out/"carriage/carriage_states.tsv").open() as f:
                 states = {r["id"]: r for r in csv.DictReader(f, delimiter="\t")}
@@ -119,7 +121,11 @@ class FixedMap(unittest.TestCase):
             x_summary = next(r for r in read("analysis/locus_summary") if r["locus"] == key)
             self.assertEqual(x_summary["retained_profiles"], "2")
             receipt = (out/".dbg-cleaner.json").read_bytes()
+            (out/"overview.html").write_text("old viewer")
+            (out/"overview_data/l0.js").unlink()
             run("first", root/"unused.tsv", "all", "--re-run", "--compact")
+            self.assertEqual((out/"overview.html").read_bytes(), overview)
+            self.assertTrue((out/"overview_data/l0.js").is_file())
             archive = out/"family/alignments.zip"
             self.assertFalse((out/"family/alignments").exists())
             cache = archive.read_bytes()

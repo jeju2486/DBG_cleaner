@@ -267,7 +267,7 @@ def pipeline(state, args, graph_key, samples, pan, units, positions, anchors, ch
     finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference)
 
 
-def finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference):
+def finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference, *, refresh_preview=False):
     """Share alignment, filtering and visualization across graph sources."""
     import pymafft
 
@@ -314,15 +314,47 @@ def finish_pipeline(state, args, graph_key, graph, msa, msa_files, reference):
     print(report)
     print("Summary:", out / "graph" / "summary.json")
 
-    preview_key = signature(analysis_key, state.stages["analysis"]["files"], reference,
+    enabled = reference or args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1"
+    cohort_preview(state, graph, reference, enabled=enabled, force=refresh_preview)
+
+
+def cohort_preview(state, graph, reference, *, enabled=True, force=False):
+    """Publish the regional viewer independently of alignment and filtering."""
+    out = state.root
+    analysis = state.stages.get("analysis")
+    source = analysis or state.stages.get("graph")
+    inputs = ("analysis/settings.json", "analysis/locus_summary.tsv")
+    if source:
+        if analysis and force:
+            for name in inputs:
+                if not analysis["key"] or analysis["files"].get(name) != digest(out / name):
+                    raise ValueError(f"Incomplete or changed regional preview input: {name}")
+        key, files = source["key"], source["files"]
+    else:
+        # A manually moved run can lack its receipt. Never claim its files
+        # or create a preview-only receipt in the regional run directory.
+        analysis = all((out / name).is_file() for name in inputs)
+        key, files = "untracked", {}
+        if (out / "preview").is_symlink():
+            raise ValueError(f"Unsafe preview directory: {out / 'preview'}")
+        state = Run(out / "preview", state.species)
+        state.root.mkdir(exist_ok=True)
+    preview_key = signature(key, files, reference,
                             sources=["preview.py", "layout.py", "reference.py", "viewer.html"])
-    if reference or args.species == "demo" or args.stage == "all" or os.getenv("PREVIEW") == "1":
-        if not state.matches("preview", preview_key):
+    if enabled:
+        if force or not state.matches("preview", preview_key):
             print("Writing cohort preview", flush=True)
-            with TemporaryDirectory(dir=out) as tmp:
-                render_cohort(load_graph(), Path(tmp) / "overview.html", out, reference=reference)
+            if graph is None:
+                with (out / "graph" / "graph.json").open(encoding="utf8") as stream:
+                    graph = json.load(stream)
+            elif force:
+                # Match the locus order in the sorted graph.json on a fresh build.
+                graph = dict(graph, loci=dict(sorted(graph["loci"].items())))
+            with TemporaryDirectory(dir=state.root) as tmp:
+                render_cohort(graph, Path(tmp) / "overview.html", out if analysis else None,
+                              reference=reference)
                 state.publish("preview", preview_key, Path(tmp))
-        print("Preview:", out / "overview.html")
+        print("Preview:", state.root / "overview.html")
     elif "preview" in state.stages and state.stages["preview"]["key"] != preview_key:
         state.discard("preview")
 
